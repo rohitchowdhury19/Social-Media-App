@@ -1,134 +1,180 @@
 import React, { useState } from 'react';
-import Logo from '../../Img/logo.png';
 import { useDispatch, useSelector } from 'react-redux';
 import { logIn, signUp } from '../../actions/AuthAction';
 import { cn } from '../../utils/clsx';
-import { buttonClass, cardClass, inputClass } from '../../utils/styles';
-
 
 const Auth = () => {
+  const [isSignUp, setIsSignUp] = useState(false);
+  const dispatch = useDispatch();
+  const { loading, error } = useSelector((state) => state.authReducer);
 
-    const [isSignUp, setIsSignUp] = useState(true);
-    const dispatch = useDispatch();
-    const loading = useSelector((state) => state.authReducer.loading);
+  const [data, setData] = useState({
+    firstname: '',
+    lastname: '',
+    email: '',
+    password: '',
+    confirmpass: '',
+  });
+  const [confirmPass, setConfirmPass] = useState(true);
 
-    const [data, setData] = useState({ firstname: "", lastname: "", email: "", password: "", confirmpass: "" });
+  const handleChange = (e) => {
+    setConfirmPass(true);
+    setData({ ...data, [e.target.name]: e.target.value });
+  };
 
-    const [confirmPass, setConfirmPass] = useState(true);
+  const handleSubmit = (e) => {
+    e.preventDefault();
 
-    const handleChange = (e) => {
-        setData({ ...data, [e.target.name]: e.target.value })
+    if (isSignUp) {
+      if (data.password !== data.confirmpass) {
+        setConfirmPass(false);
+        return;
+      }
+      dispatch(signUp(data));
+    } else {
+      dispatch(logIn(data));
     }
+  };
 
+  const toggleMode = () => {
+    setIsSignUp((prev) => !prev);
+    setConfirmPass(true);
+    setData({
+      firstname: '',
+      lastname: '',
+      email: '',
+      password: '',
+      confirmpass: '',
+    });
+  };
 
-    const handlSubmit = (e) => {
-        e.preventDefault();
+  const fieldClass =
+    'w-full rounded-lg border border-fbBorder bg-white px-4 py-3 text-[15px] text-fbText placeholder:text-fbSubtle outline-none focus:border-fbBlue focus:ring-2 focus:ring-fbBlue/20 transition';
 
-        if (isSignUp) {
-            data.password === data.confirmpass ? dispatch(signUp(data)) : setConfirmPass(false)
-        } else {
-            dispatch(logIn(data))
-        }
-    }
-
-
-
-    const restForm = () => {
-        setConfirmPass(true);
-
-        setData({
-            firstname: "",
-            lastname: "",
-            email: "",
-            password: "",
-            confirmpass: ""
-        })
-    }
-
-    const authInputClass = cn(inputClass, 'px-4 py-3 flex-1 min-w-0');
-
-    return (
-
-        //    Left Side
-        <div className={cn('flex flex-col md:flex-row items-center justify-center min-h-screen gap-16 relative')}>
-            <div className={cn('flex items-center justify-center gap-8')}>
-                <img src={Logo} alt="" className="w-16 h-16 object-contain" />
-                <div>
-                    <h2 className="text-2xl font-bold text-[#2b2ba3]">Welcome !</h2>
-                    <h5 className="text-sm font-semibold">Explore the ideas throughout <br /> the world.</h5>
-                </div>
+  return (
+    <div className="min-h-screen bg-fbBg flex items-center justify-center px-4 py-10">
+      <div className="max-w-[980px] w-full flex flex-col lg:flex-row items-center justify-between gap-10 lg:gap-16">
+        {/* Left Hero */}
+        <div className="flex flex-col items-center lg:items-start text-center lg:text-left max-w-[480px]">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-fb-brand flex items-center justify-center text-white font-extrabold text-3xl shadow-fb-md">
+              S
             </div>
-
-
-            {/* Right Side */}
-
-            <div className={cn('flex items-center justify-center')}>
-                <form className={cn(cardClass, 'flex flex-col items-center justify-center gap-6 p-6 w-full max-w-md')} onSubmit={handlSubmit}>
-
-                    <h2 className="text-2xl font-bold">{isSignUp ? "Sign Up" : "Log In"}</h2>
-
-                    {isSignUp &&
-                        <div className="flex gap-4 w-full items-center">
-                            <input type="text" placeholder='First Name'
-                                className={authInputClass} name='firstname'
-                                onChange={handleChange}
-                                value={data.firstname}
-                            />
-                            <input type="text" placeholder='Last Name'
-                                className={authInputClass} name='lastname'
-                                onChange={handleChange}
-                                value={data.lastname}
-                            />
-                        </div>
-                    }
-
-                    <div className="flex gap-4 w-full items-center">
-                        <input type="text" placeholder='Email'
-                            className={authInputClass} name='email'
-                            onChange={handleChange}
-                            value={data.email}
-                        />
-                    </div>
-
-                    <div className="flex gap-4 w-full items-center">
-                        <input type="password" placeholder='Password'
-                            className={authInputClass} name='password'
-                            onChange={handleChange}
-                            value={data.password}
-                        />
-                        {isSignUp &&
-                            <input type="password" placeholder='Confirm Password'
-                                className={authInputClass} name='confirmpass'
-                                onChange={handleChange}
-                                value={data.confirmpass}
-                            />
-                        }
-                    </div>
-
-
-                    <span className={cn('text-xs text-red-500 self-end mr-[5px]', confirmPass ? 'hidden' : 'block')}>
-                        * Confirm Password is not same
-                    </span>
-
-
-                    <div className="flex gap-4 w-full items-center justify-center">
-                        <span className="text-xs cursor-pointer hover:underline"
-                            onClick={() => { setIsSignUp((prev) => !prev); restForm() }}
-                        >
-                            {isSignUp ? "Already have an account? Login here" : "Don't have an account? SignUp here"}
-                        </span>
-                    </div>
-
-                    <button className={cn(buttonClass, 'w-24 h-8')} type='submit' disabled={loading}>
-                        {loading ? "loading..." : isSignUp ? "Sign Up" : "Login"}
-                    </button>
-
-                </form>
-            </div>
+            <span className="text-4xl sm:text-5xl font-extrabold tracking-tight text-fbBlue">
+              SocialBook
+            </span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-fbText mb-2">Welcome !</h1>
+          <p className="text-lg sm:text-2xl text-fbText/90 leading-snug font-normal">
+            Connect with friends and the world around you on SocialBook.
+          </p>
         </div>
-    )
-}
 
+        {/* Right Auth Card */}
+        <div className="w-full max-w-[400px]">
+          <form
+            onSubmit={handleSubmit}
+            className="bg-white rounded-xl shadow-fb-lg p-5 sm:p-6 flex flex-col gap-3.5 border border-black/[0.04]"
+          >
+            {isSignUp && (
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  placeholder="First name"
+                  name="firstname"
+                  className={fieldClass}
+                  onChange={handleChange}
+                  value={data.firstname}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Last name"
+                  name="lastname"
+                  className={fieldClass}
+                  onChange={handleChange}
+                  value={data.lastname}
+                  required
+                />
+              </div>
+            )}
 
+            <input
+              type="email"
+              placeholder="Email address"
+              name="email"
+              className={fieldClass}
+              onChange={handleChange}
+              value={data.email}
+              required
+            />
 
-export default Auth
+            <input
+              type="password"
+              placeholder="Password"
+              name="password"
+              className={fieldClass}
+              onChange={handleChange}
+              value={data.password}
+              required
+            />
+
+            {isSignUp && (
+              <input
+                type="password"
+                placeholder="Confirm password"
+                name="confirmpass"
+                className={fieldClass}
+                onChange={handleChange}
+                value={data.confirmpass}
+                required
+              />
+            )}
+
+            {!confirmPass && (
+              <p className="text-xs font-medium text-[#E41E3F] px-1">
+                Passwords do not match. Please check and try again.
+              </p>
+            )}
+
+            {error && (
+              <p className="text-xs font-medium text-[#E41E3F] bg-[#E41E3F]/10 rounded-lg px-3 py-2">
+                Authentication failed. Please check your credentials and try again.
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className={cn(
+                'w-full py-3 rounded-lg bg-fbBlue hover:bg-fbBlueHover text-white font-bold text-lg transition cursor-pointer disabled:opacity-60'
+              )}
+            >
+              {loading ? 'Please wait...' : isSignUp ? 'Sign Up' : 'Log In'}
+            </button>
+
+            <div className="flex items-center gap-3 my-1">
+              <div className="flex-1 h-px bg-fbDivider" />
+              <span className="text-xs text-fbMuted uppercase font-medium">or</span>
+              <div className="flex-1 h-px bg-fbDivider" />
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleMode}
+              className="mx-auto px-6 py-2.5 rounded-lg bg-fbGreen hover:bg-fbGreenHover text-white font-bold text-[15px] transition cursor-pointer"
+            >
+              {isSignUp ? 'Already have an account? Log In' : 'Create new account'}
+            </button>
+          </form>
+
+          <p className="text-xs text-center text-fbMuted mt-5">
+            <span className="font-semibold text-fbText">Share moments</span>, message friends live, and stay connected.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default Auth;

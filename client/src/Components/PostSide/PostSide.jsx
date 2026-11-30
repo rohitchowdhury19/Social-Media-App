@@ -1,9 +1,8 @@
-import React from 'react'
-import PostShare from '../PostShare/PostShare'
-import Posts from '../Posts/Posts'
-import { useSelector } from 'react-redux'
-import { useParams } from 'react-router-dom'
-import { cn } from '../../utils/clsx'
+import React from 'react';
+import PostShare from '../PostShare/PostShare';
+import Posts from '../Posts/Posts';
+import { useSelector } from 'react-redux';
+import { useParams } from 'react-router-dom';
 
 const PostSide = () => {
   const params = useParams();
@@ -11,11 +10,11 @@ const PostSide = () => {
   const isOwnProfile = !params.id || params.id === user._id;
 
   return (
-    <div className={cn('flex flex-col gap-4 h-screen overflow-auto')}>
-        {isOwnProfile && <PostShare />}
-        <Posts />
+    <div className="flex flex-col gap-4">
+      {isOwnProfile && <PostShare />}
+      <Posts />
     </div>
-  )
-}
+  );
+};
 
-export default PostSide
+export default PostSide;

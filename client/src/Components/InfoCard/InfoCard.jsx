@@ -1,94 +1,108 @@
 import React, { useEffect, useState } from 'react';
-import EditIcon from '@mui/icons-material/Edit';
+import WorkRoundedIcon from '@mui/icons-material/WorkRounded';
+import HomeRoundedIcon from '@mui/icons-material/HomeRounded';
+import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
+import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded';
+import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import ProfileModal from '../ProfileModal/ProfileModal.jsx';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { useParams } from 'react-router-dom';
 import * as UserApi from '../../api/UserRequest.js';
-import { logOut } from '../../actions/AuthAction';
 import { cn } from '../../utils/clsx';
-import { buttonClass, cardClass } from '../../utils/styles';
-
-
+import { cardClass, secondaryButtonClass } from '../../utils/styles';
 
 const InfoCard = () => {
-
   const [modalOpened, setModalOpened] = useState(false);
-  const dispatch = useDispatch();
   const params = useParams();
   const profileUserId = params.id;
-
   const [profileUser, setProfileUser] = useState({});
-
   const { user } = useSelector((state) => state.authReducer.authData);
-
 
   useEffect(() => {
     const fetchProfileUser = async () => {
-      if (profileUserId === user._id) {
+      if (!profileUserId || profileUserId === user._id) {
         setProfileUser(user);
-
       } else {
-        const { data } = await UserApi.getUser(profileUserId)
-        setProfileUser(data);
+        try {
+          const { data } = await UserApi.getUser(profileUserId);
+          setProfileUser(data);
+        } catch (err) {
+          console.error('Failed to fetch user info:', err);
+        }
       }
-
-    }
+    };
 
     fetchProfileUser();
   }, [profileUserId, user]);
 
+  const isOwnProfile = !profileUserId || user._id === profileUserId;
 
-
-  const handleLogOut = () => {
-    dispatch(logOut());
-  }
-
+  const infoItems = [
+    {
+      icon: WorkRoundedIcon,
+      label: 'Works at',
+      value: profileUser.worksAt,
+    },
+    {
+      icon: HomeRoundedIcon,
+      label: 'Lives in',
+      value: profileUser.livesin,
+    },
+    {
+      icon: PublicRoundedIcon,
+      label: 'From',
+      value: profileUser.country,
+    },
+    {
+      icon: FavoriteRoundedIcon,
+      label: 'Status',
+      value: profileUser.relationship,
+    },
+  ];
 
   return (
-    <div className={cn(cardClass, 'flex flex-col gap-3 w-[90%]')}>
-
-      <div className="flex justify-between items-center">
-        <h4 className="text-base font-bold">Profile Info</h4>
-
-        {user._id === profileUserId ?
-
-          (<div className="cursor-pointer">
-            <EditIcon width='2rem' height='1.2rem'
-              onClick={() => setModalOpened(true)} />
-
-            <ProfileModal modalOpened={modalOpened} setModalOpened={setModalOpened}
-              data={user}
-            />
-          </div>)
-          : (" ")
-        }
-
+    <div className={cn(cardClass, 'p-4 flex flex-col gap-3 w-full')}>
+      <div className="flex items-center justify-between">
+        <h3 className="text-lg font-bold text-fbText">Intro</h3>
       </div>
 
-      <div>
-        <span>
-          <b>Status </b>
-        </span>
-        <span>{profileUser.relationship}</span>
+      <div className="flex flex-col gap-3 text-sm text-fbText">
+        {infoItems.map(({ icon: Icon, label, value }) => (
+          <div key={label} className="flex items-center gap-3">
+            <Icon className="text-fbMuted !text-[20px] shrink-0" />
+            <span className="text-fbText">
+              {value ? (
+                <>
+                  {label} <span className="font-semibold">{value}</span>
+                </>
+              ) : (
+                <span className="text-fbMuted">No {label.toLowerCase()} added</span>
+              )}
+            </span>
+          </div>
+        ))}
       </div>
 
-      <div>
-        <span>
-          <b>Lives in </b>
-        </span>
-        <span>{profileUser.livesin}</span>
-      </div>
+      {isOwnProfile && (
+        <>
+          <button
+            type="button"
+            onClick={() => setModalOpened(true)}
+            className={cn(secondaryButtonClass, 'w-full py-2 text-sm mt-1')}
+          >
+            <EditRoundedIcon className="!text-[17px]" />
+            Edit details
+          </button>
 
-      <div>
-        <span>
-          <b>Works at </b>
-        </span>
-        <span>{profileUser.worksAt}</span>
-      </div>
-
-      <button className={cn(buttonClass, 'w-28 h-8 mt-24 self-end')} onClick={handleLogOut}>Log Out</button>
+          <ProfileModal
+            modalOpened={modalOpened}
+            setModalOpened={setModalOpened}
+            data={user}
+          />
+        </>
+      )}
     </div>
-  )
-}
+  );
+};
 
-export default InfoCard
+export default InfoCard;

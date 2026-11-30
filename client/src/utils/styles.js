@@ -1,11 +1,16 @@
 export const buttonClass =
-  'flex items-center justify-center text-white bg-button-gradient border-2 border-transparent rounded-lg transition-all duration-100 ease-out cursor-pointer hover:bg-none hover:bg-transparent hover:text-purplePain hover:border-purplePain disabled:bg-none disabled:bg-[#c0c0c0] disabled:pointer-events-none disabled:border-transparent';
+  'inline-flex items-center justify-center gap-1.5 font-semibold text-white bg-fbBlue hover:bg-fbBlueHover active:scale-[0.99] rounded-lg transition-all duration-150 cursor-pointer disabled:bg-[#E4E6EB] disabled:text-[#BCC0C4] disabled:pointer-events-none';
 
-export const cardClass = 'bg-cardColor rounded-2xl p-4';
+export const secondaryButtonClass =
+  'inline-flex items-center justify-center gap-1.5 font-semibold text-fbText bg-fbHover hover:bg-[#D8DADF] active:scale-[0.99] rounded-lg transition-all duration-150 cursor-pointer';
 
-export const inputClass = 'border-0 outline-none bg-inputColor rounded-lg';
+export const cardClass =
+  'bg-fbCard rounded-xl shadow-fb border border-black/[0.04]';
 
-export const avatarClass = 'w-12 h-12 rounded-full object-cover shrink-0';
+export const inputClass =
+  'border border-transparent outline-none bg-fbInput text-fbText placeholder:text-fbMuted rounded-full focus:bg-white focus:border-fbBlue/40 focus:ring-2 focus:ring-fbBlue/15 transition-all';
 
-export const blurBlobClass =
-  'absolute w-[22rem] h-[14rem] rounded-full bg-[#a6ddf0] blur-[72px] pointer-events-none';
+export const avatarClass = 'w-10 h-10 rounded-full object-cover shrink-0 border border-black/[0.08]';
+
+export const iconCircleClass =
+  'w-10 h-10 rounded-full bg-fbHover hover:bg-[#D8DADF] text-fbText flex items-center justify-center transition-colors cursor-pointer relative shrink-0';

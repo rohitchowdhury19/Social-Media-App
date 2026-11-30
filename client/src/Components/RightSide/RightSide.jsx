@@ -1,83 +1,101 @@
 import React, { useEffect, useState } from 'react';
-import Home from '../../Img/home.png';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import Noti from '../../Img/noti.png';
-import Comment from '../../Img/comment.png';
-import TrendCard from '../TrendCard/TrendCard';
-import ShareModal from '../ShareModal/ShareModal';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { getNotifications } from '../../api/NotificationRequest';
+import AddRoundedIcon from '@mui/icons-material/AddRounded';
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
+import FollowersCard from '../FollowersCard/FollowersCard';
+import ShareModal from '../ShareModal/ShareModal';
+import { getAllUser } from '../../api/UserRequest';
 import { useSocket } from '../../context/SocketContext';
+import { getAvatarUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
-import { buttonClass } from '../../utils/styles';
+import { buttonClass, cardClass } from '../../utils/styles';
 
 const RightSide = () => {
+  const [modalOpened, setModalOpened] = useState(false);
+  const [contacts, setContacts] = useState([]);
+  const { user } = useSelector((state) => state.authReducer.authData);
+  const { onlineUsers } = useSocket() || {};
 
-    const [modalOpened, setModalOpened] = useState(false);
-    const [unreadCount, setUnreadCount] = useState(0);
-    const [messageCount, setMessageCount] = useState(0);
-    const { user } = useSelector((state) => state.authReducer.authData);
-    const { socket } = useSocket() || {};
+  useEffect(() => {
+    const fetchContacts = async () => {
+      try {
+        const { data } = await getAllUser();
+        setContacts((data || []).filter((person) => person._id !== user._id));
+      } catch (err) {
+        console.error('Failed to load contacts:', err);
+      }
+    };
+    fetchContacts();
+  }, [user._id]);
 
-    useEffect(() => {
-        const fetchUnreadCount = async () => {
-            const { data } = await getNotifications(user._id);
-            setUnreadCount(data.filter((notification) => !notification.isRead).length);
-            setMessageCount(data.filter((notification) => !notification.isRead && notification.type === 'message').length);
-        };
+  return (
+    <div className="flex flex-col gap-4">
+      <FollowersCard />
 
-        fetchUnreadCount();
-    }, [user._id]);
-
-    useEffect(() => {
-        if (!socket) {
-            return;
-        }
-
-        const handleNotification = (notification) => {
-            setUnreadCount((prev) => prev + 1);
-            if (notification.type === 'message') {
-                setMessageCount((prev) => prev + 1);
-            }
-        };
-
-        socket.on('newNotification', handleNotification);
-
-        return () => socket.off('newNotification', handleNotification);
-    }, [socket]);
-
-    const navBadgeClass =
-        'absolute -top-[0.45rem] -right-[0.55rem] min-w-4 h-4 px-[0.2rem] rounded-full bg-location text-white text-[0.7rem] flex items-center justify-center';
-
-    return (
-        <div className={cn('flex flex-col gap-8')}>
-            <div className="mt-4 flex justify-between items-center">
-
-                <Link to='../home'>
-                    <img src={Home} alt="" className="w-8 h-8" />
-                </Link>
-
-                <SettingsOutlinedIcon />
-                <Link to="/notifications" className="relative inline-flex items-center">
-                    <img src={Noti} alt="Notifications" className="w-6 h-6" />
-                    {unreadCount > 0 && <span className={navBadgeClass}>{unreadCount}</span>}
-                </Link>
-                <Link to="/chat" className="relative inline-flex items-center">
-                    <img src={Comment} alt="Messages" className="w-6 h-6" />
-                    {messageCount > 0 && <span className={navBadgeClass}>{messageCount}</span>}
-                </Link>
-            </div>
-
-            <TrendCard />
-
-            <div className={cn(buttonClass, 'h-12 w-4/5 self-center')} onClick={() => setModalOpened(true)}>
-                Share
-            </div>
-            <ShareModal modalOpened={modalOpened} setModalOpened={setModalOpened} />
-
+      {/* Facebook-style Contacts Rail */}
+      <div className={cn(cardClass, 'p-4 flex flex-col gap-3')}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[15px] font-bold text-fbMuted">Contacts</h3>
+          <Link
+            to="/chat"
+            className="text-xs font-semibold text-fbBlue hover:underline inline-flex items-center gap-1"
+          >
+            <ChatBubbleOutlineRoundedIcon className="!text-[14px]" />
+            Open Messenger
+          </Link>
         </div>
-    )
-}
 
-export default RightSide
+        {contacts.length === 0 ? (
+          <p className="text-xs text-fbMuted">No contacts available yet.</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {contacts.slice(0, 8).map((person) => {
+              const isOnline = onlineUsers?.includes(person._id);
+              return (
+                <Link
+                  key={person._id}
+                  to="/chat"
+                  state={{ openUserId: person._id }}
+                  className="flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-fbInput transition"
+                >
+                  <div className="relative shrink-0">
+                    <img
+                      src={getAvatarUrl(person)}
+                      alt={`${person.firstname} ${person.lastname}`}
+                      className="w-9 h-9 rounded-full object-cover border border-black/[0.08]"
+                    />
+                    <span
+                      className={cn(
+                        'absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white',
+                        isOnline ? 'bg-fbOnline' : 'bg-fbSubtle/50'
+                      )}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-fbText truncate">
+                      {person.firstname} {person.lastname}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setModalOpened(true)}
+        className={cn(buttonClass, 'w-full py-2.5 text-sm shadow-fb')}
+      >
+        <AddRoundedIcon className="!text-[19px]" />
+        Create New Post
+      </button>
+
+      <ShareModal modalOpened={modalOpened} setModalOpened={setModalOpened} />
+    </div>
+  );
+};
+
+export default RightSide;

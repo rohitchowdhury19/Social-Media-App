@@ -1,29 +1,24 @@
-import { Modal, useMantineTheme } from '@mantine/core';
+import { Modal } from '@mantine/core';
 import PostShare from '../PostShare/PostShare';
 
 function ShareModal({ modalOpened, setModalOpened }) {
-    const theme = useMantineTheme();
-
-    return (
-        <>
-            <Modal
-                opened={modalOpened}
-                onClose={() => setModalOpened(false)}
-                size="55%"
-                overlayProps={{
-                    color: theme.colorScheme === 'dark' ? theme.colors.dark[9] : theme.colors.gray[2],
-                    opacity: 0.55,
-                    blur: 3,
-                }}
-            >
-
-                <PostShare />
-
-            </Modal>
-
-        </>
-    );
+  return (
+    <Modal
+      opened={modalOpened}
+      onClose={() => setModalOpened(false)}
+      title={<span className="text-lg font-bold text-fbText">Create post</span>}
+      centered
+      size="lg"
+      radius="lg"
+      overlayProps={{
+        color: '#F0F2F5',
+        opacity: 0.75,
+        blur: 3,
+      }}
+    >
+      <PostShare compact onPostSuccess={() => setModalOpened(false)} />
+    </Modal>
+  );
 }
 
-
-export default ShareModal
+export default ShareModal;
