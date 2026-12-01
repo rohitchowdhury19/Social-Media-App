@@ -82,17 +82,7 @@ const RightSide = () => {
             })}
           </div>
         )}
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setModalOpened(true)}
-        className={cn(buttonClass, 'w-full py-2.5 text-sm shadow-fb')}
-      >
-        <AddRoundedIcon className="!text-[19px]" />
-        Create New Post
-      </button>
-
+      </div>       
       <ShareModal modalOpened={modalOpened} setModalOpened={setModalOpened} />
     </div>
   );
