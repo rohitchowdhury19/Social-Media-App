@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
 import UserModel from '../Models/userModel.js';
 import OtpModel from '../Models/otpModel.js';
 import { sendOtpEmail } from '../utils/mailer.js';
@@ -238,6 +239,13 @@ export const loginUser = async (req, res) => {
       return res.status(404).json({ message: 'Invalid email or password.' });
     }
 
+    if (!user.password) {
+      return res.status(400).json({
+        message:
+          'This account uses Google Sign-In. Please continue with Google or reset your password.',
+      });
+    }
+
     const validity = await bcrypt.compare(String(password), user.password);
     if (!validity) {
       return res.status(400).json({ message: 'Invalid email or password.' });
@@ -448,5 +456,84 @@ export const resendOtp = async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
+  }
+};
+
+// Google OAuth Sign-In / Sign-Up (verifies Google ID token and skips OTP)
+export const googleAuth = async (req, res) => {
+  const { credential } = req.body;
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+
+  if (!googleClientId) {
+    return res.status(500).json({
+      message: 'Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID).',
+    });
+  }
+
+  if (!credential) {
+    return res.status(400).json({ message: 'Google credential token is required.' });
+  }
+
+  try {
+    const client = new OAuth2Client(googleClientId);
+    const ticket = await client.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId,
+    });
+    const payload = ticket.getPayload();
+
+    if (!payload?.email || !payload.email_verified) {
+      return res.status(400).json({ message: 'Google account email is not verified.' });
+    }
+
+    const normalizedEmail = normalizeEmail(payload.email);
+    let user = await UserModel.findOne({ googleId: payload.sub });
+    if (!user) {
+      user = await findUserByEmail(normalizedEmail);
+    }
+
+    if (user) {
+      let updated = false;
+      if (!user.googleId) {
+        user.googleId = payload.sub;
+        updated = true;
+      }
+      if (!user.isVerified) {
+        user.isVerified = true;
+        updated = true;
+      }
+      if (!user.profilePicture && payload.picture) {
+        user.profilePicture = payload.picture;
+        updated = true;
+      }
+      if (updated) {
+        await user.save();
+      }
+    } else {
+      const fullNameParts = String(payload.name || '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const firstname = payload.given_name || fullNameParts[0] || 'User';
+      const lastname =
+        payload.family_name ||
+        (fullNameParts.length > 1 ? fullNameParts.slice(1).join(' ') : 'Account');
+
+      user = await new UserModel({
+        email: normalizedEmail,
+        firstname,
+        lastname,
+        googleId: payload.sub,
+        authProvider: 'google',
+        profilePicture: payload.picture || '',
+        isVerified: true,
+      }).save();
+    }
+
+    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+    return res.status(200).json({ user: stripPassword(user), token });
+  } catch (error) {
+    console.error('Google OAuth verification failed:', error.message);
+    return res.status(401).json({ message: 'Invalid or expired Google credential.' });
   }
 };

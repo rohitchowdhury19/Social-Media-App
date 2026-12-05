@@ -6,6 +6,8 @@ export const logIn = (formData) => API.post('/auth/login', formData);
 
 export const verifyLoginOtp = (payload) => API.post('/auth/login/verify-otp', payload);
 
+export const googleAuth = (payload) => API.post('/auth/google', payload);
+
 export const signUp = (formData) => API.post('/auth/signup/send-otp', formData);
 
 export const verifySignUpOtp = (payload) => API.post('/auth/signup/verify-otp', payload);
