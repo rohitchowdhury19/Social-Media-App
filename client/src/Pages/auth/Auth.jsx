@@ -1,55 +1,276 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { logIn, signUp } from '../../actions/AuthAction';
+import {
+  confirmPasswordReset,
+  requestLoginOtp,
+  requestPasswordResetOtp,
+  requestSignUpOtp,
+  resendOtpCode,
+  verifyLoginOtp,
+  verifySignUpOtp,
+} from '../../actions/AuthAction';
 import { cn } from '../../utils/clsx';
 
-const Auth = () => {
-  const [isSignUp, setIsSignUp] = useState(false);
-  const dispatch = useDispatch();
-  const { loading, error } = useSelector((state) => state.authReducer);
+const RESEND_COOLDOWN_SECONDS = 30;
 
-  const [data, setData] = useState({
-    firstname: '',
-    lastname: '',
-    email: '',
-    password: '',
-    confirmpass: '',
-  });
-  const [confirmPass, setConfirmPass] = useState(true);
+const initialFormState = {
+  firstname: '',
+  lastname: '',
+  email: '',
+  password: '',
+  confirmpass: '',
+};
+
+const Auth = () => {
+  const dispatch = useDispatch();
+  const { loading: reduxLoading } = useSelector((state) => state.authReducer);
+
+  // Modes: 'login' | 'login-otp' | 'signup' | 'signup-otp' | 'forgot' | 'forgot-reset'
+  const [mode, setMode] = useState('login');
+  const [data, setData] = useState(initialFormState);
+  const [otp, setOtp] = useState('');
+  const [otpEmail, setOtpEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+
+  const isBusy = submitting || reduxLoading;
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const clearFeedback = () => {
+    setErrorMessage('');
+    setInfoMessage('');
+  };
 
   const handleChange = (e) => {
-    setConfirmPass(true);
+    clearFeedback();
     setData({ ...data, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+  const handleOtpChange = (e) => {
+    clearFeedback();
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+    setOtp(digitsOnly);
+  };
 
-    if (isSignUp) {
-      if (data.password !== data.confirmpass) {
-        setConfirmPass(false);
-        return;
-      }
-      dispatch(signUp(data));
-    } else {
-      dispatch(logIn(data));
+  const getActivePurpose = () => {
+    if (mode === 'signup-otp') return 'signup';
+    if (mode === 'login-otp') return 'login';
+    if (mode === 'forgot-reset') return 'reset';
+    return null;
+  };
+
+  const switchMode = (nextMode, options = {}) => {
+    const { preserveEmail = false, resetFields = true } = options;
+    setMode(nextMode);
+    clearFeedback();
+    setOtp('');
+    setPreviewUrl('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    if (resetFields) {
+      setData((prev) => ({
+        ...initialFormState,
+        email: preserveEmail ? prev.email : '',
+      }));
     }
   };
 
-  const toggleMode = () => {
-    setIsSignUp((prev) => !prev);
-    setConfirmPass(true);
-    setData({
-      firstname: '',
-      lastname: '',
-      email: '',
-      password: '',
-      confirmpass: '',
-    });
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    clearFeedback();
+
+    if (mode === 'login') {
+      setSubmitting(true);
+      const res = await dispatch(
+        requestLoginOtp({ email: data.email.trim(), password: data.password })
+      );
+      setSubmitting(false);
+
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+
+      setOtpEmail(res.data.email || data.email.trim());
+      setPreviewUrl(res.data.previewUrl || '');
+      setInfoMessage(res.data.message || 'Verification OTP sent to your email.');
+      setOtp('');
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setMode('login-otp');
+      return;
+    }
+
+    if (mode === 'login-otp') {
+      if (otp.length !== 6) {
+        setErrorMessage('Please enter the 6-digit verification code.');
+        return;
+      }
+      setSubmitting(true);
+      const res = await dispatch(verifyLoginOtp({ email: otpEmail, otp }));
+      setSubmitting(false);
+      if (!res.ok) {
+        setErrorMessage(res.message);
+      }
+      return;
+    }
+
+    if (mode === 'signup') {
+      if (data.password !== data.confirmpass) {
+        setErrorMessage('Passwords do not match. Please check and try again.');
+        return;
+      }
+      setSubmitting(true);
+      const res = await dispatch(
+        requestSignUpOtp({
+          firstname: data.firstname.trim(),
+          lastname: data.lastname.trim(),
+          email: data.email.trim(),
+          password: data.password,
+        })
+      );
+      setSubmitting(false);
+
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+
+      setOtpEmail(res.data.email || data.email.trim());
+      setPreviewUrl(res.data.previewUrl || '');
+      setInfoMessage(res.data.message || 'Verification OTP sent to your email.');
+      setOtp('');
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setMode('signup-otp');
+      return;
+    }
+
+    if (mode === 'signup-otp') {
+      if (otp.length !== 6) {
+        setErrorMessage('Please enter the 6-digit verification code.');
+        return;
+      }
+      setSubmitting(true);
+      const res = await dispatch(verifySignUpOtp({ email: otpEmail, otp }));
+      setSubmitting(false);
+      if (!res.ok) {
+        setErrorMessage(res.message);
+      }
+      return;
+    }
+
+    if (mode === 'forgot') {
+      setSubmitting(true);
+      const res = await dispatch(requestPasswordResetOtp({ email: data.email.trim() }));
+      setSubmitting(false);
+
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+
+      setOtpEmail(res.data.email || data.email.trim());
+      setPreviewUrl(res.data.previewUrl || '');
+      setInfoMessage(res.data.message || 'Password reset OTP sent to your email.');
+      setOtp('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setMode('forgot-reset');
+      return;
+    }
+
+    if (mode === 'forgot-reset') {
+      if (otp.length !== 6) {
+        setErrorMessage('Please enter the 6-digit verification code.');
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setErrorMessage('New passwords do not match. Please check and try again.');
+        return;
+      }
+      setSubmitting(true);
+      const res = await dispatch(
+        confirmPasswordReset({
+          email: otpEmail,
+          otp,
+          newPassword,
+        })
+      );
+      setSubmitting(false);
+
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+
+      const resetSuccessMsg =
+        res.data.message || 'Password reset successful. Please log in with your new password.';
+      setMode('login');
+      setOtp('');
+      setPreviewUrl('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setData({ ...initialFormState, email: otpEmail });
+      setErrorMessage('');
+      setInfoMessage(resetSuccessMsg);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    const purpose = getActivePurpose();
+    if (!purpose || cooldown > 0 || isBusy) return;
+
+    clearFeedback();
+    setSubmitting(true);
+    const res = await dispatch(resendOtpCode({ email: otpEmail, purpose }));
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setErrorMessage(res.message);
+      return;
+    }
+
+    setPreviewUrl(res.data.previewUrl || '');
+    setInfoMessage(res.data.message || 'A new OTP has been sent to your email.');
+    setCooldown(RESEND_COOLDOWN_SECONDS);
   };
 
   const fieldClass =
     'w-full rounded-lg border border-fbBorder bg-white px-4 py-3 text-[15px] text-fbText placeholder:text-fbSubtle outline-none focus:border-fbBlue focus:ring-2 focus:ring-fbBlue/20 transition';
+
+  const isOtpStep = mode === 'login-otp' || mode === 'signup-otp' || mode === 'forgot-reset';
+
+  const submitLabel = (() => {
+    if (isBusy) return 'Please wait...';
+    switch (mode) {
+      case 'login':
+        return 'Log In';
+      case 'login-otp':
+        return 'Verify & Log In';
+      case 'signup':
+        return 'Sign Up';
+      case 'signup-otp':
+        return 'Verify & Create Account';
+      case 'forgot':
+        return 'Send Reset OTP';
+      case 'forgot-reset':
+        return 'Reset Password';
+      default:
+        return 'Continue';
+    }
+  })();
 
   return (
     <div className="min-h-screen bg-fbBg flex items-center justify-center px-4 py-10">
@@ -76,7 +297,33 @@ const Auth = () => {
             onSubmit={handleSubmit}
             className="bg-white rounded-xl shadow-fb-lg p-5 sm:p-6 flex flex-col gap-3.5 border border-black/[0.04]"
           >
-            {isSignUp && (
+            {isOtpStep && (
+              <div className="text-center pb-1">
+                <h2 className="text-lg font-bold text-fbText">
+                  {mode === 'signup-otp'
+                    ? 'Verify your email'
+                    : mode === 'login-otp'
+                      ? 'Two-step verification'
+                      : 'Reset your password'}
+                </h2>
+                <p className="text-xs text-fbMuted mt-1">
+                  Enter the 6-digit OTP sent to{' '}
+                  <span className="font-semibold text-fbText">{otpEmail}</span>
+                </p>
+              </div>
+            )}
+
+            {mode === 'forgot' && (
+              <div className="text-center pb-1">
+                <h2 className="text-lg font-bold text-fbText">Forgot password?</h2>
+                <p className="text-xs text-fbMuted mt-1">
+                  Enter your email address and we&apos;ll send you a 6-digit OTP to reset your
+                  password.
+                </p>
+              </div>
+            )}
+
+            {mode === 'signup' && (
               <div className="grid grid-cols-2 gap-3">
                 <input
                   type="text"
@@ -99,27 +346,31 @@ const Auth = () => {
               </div>
             )}
 
-            <input
-              type="email"
-              placeholder="Email address"
-              name="email"
-              className={fieldClass}
-              onChange={handleChange}
-              value={data.email}
-              required
-            />
+            {(mode === 'login' || mode === 'signup' || mode === 'forgot') && (
+              <input
+                type="email"
+                placeholder="Email address"
+                name="email"
+                className={fieldClass}
+                onChange={handleChange}
+                value={data.email}
+                required
+              />
+            )}
 
-            <input
-              type="password"
-              placeholder="Password"
-              name="password"
-              className={fieldClass}
-              onChange={handleChange}
-              value={data.password}
-              required
-            />
+            {(mode === 'login' || mode === 'signup') && (
+              <input
+                type="password"
+                placeholder="Password"
+                name="password"
+                className={fieldClass}
+                onChange={handleChange}
+                value={data.password}
+                required
+              />
+            )}
 
-            {isSignUp && (
+            {mode === 'signup' && (
               <input
                 type="password"
                 placeholder="Confirm password"
@@ -131,45 +382,154 @@ const Auth = () => {
               />
             )}
 
-            {!confirmPass && (
-              <p className="text-xs font-medium text-[#E41E3F] px-1">
-                Passwords do not match. Please check and try again.
+            {isOtpStep && (
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="Enter 6-digit OTP"
+                name="otp"
+                maxLength={6}
+                className={cn(fieldClass, 'text-center text-xl font-bold tracking-[0.35em]')}
+                onChange={handleOtpChange}
+                value={otp}
+                required
+              />
+            )}
+
+            {mode === 'forgot-reset' && (
+              <>
+                <input
+                  type="password"
+                  placeholder="New password"
+                  name="newPassword"
+                  className={fieldClass}
+                  onChange={(e) => {
+                    clearFeedback();
+                    setNewPassword(e.target.value);
+                  }}
+                  value={newPassword}
+                  required
+                />
+                <input
+                  type="password"
+                  placeholder="Confirm new password"
+                  name="confirmNewPassword"
+                  className={fieldClass}
+                  onChange={(e) => {
+                    clearFeedback();
+                    setConfirmNewPassword(e.target.value);
+                  }}
+                  value={confirmNewPassword}
+                  required
+                />
+              </>
+            )}
+
+            {infoMessage && (
+              <p className="text-xs font-medium text-[#1F7A3E] bg-[#E7F6EC] rounded-lg px-3 py-2">
+                {infoMessage}
               </p>
             )}
 
-            {error && (
+            {previewUrl && (
+              <div className="text-xs bg-fbBlueLight text-fbText rounded-lg px-3 py-2 border border-fbBlue/20">
+                Dev test inbox:{' '}
+                <a
+                  href={previewUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-fbBlue underline"
+                >
+                  View OTP email in Ethereal
+                </a>
+              </div>
+            )}
+
+            {errorMessage && (
               <p className="text-xs font-medium text-[#E41E3F] bg-[#E41E3F]/10 rounded-lg px-3 py-2">
-                Authentication failed. Please check your credentials and try again.
+                {errorMessage}
               </p>
             )}
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={isBusy}
               className={cn(
                 'w-full py-3 rounded-lg bg-fbBlue hover:bg-fbBlueHover text-white font-bold text-lg transition cursor-pointer disabled:opacity-60'
               )}
             >
-              {loading ? 'Please wait...' : isSignUp ? 'Sign Up' : 'Log In'}
+              {submitLabel}
             </button>
 
-            <div className="flex items-center gap-3 my-1">
-              <div className="flex-1 h-px bg-fbDivider" />
-              <span className="text-xs text-fbMuted uppercase font-medium">or</span>
-              <div className="flex-1 h-px bg-fbDivider" />
-            </div>
+            {mode === 'login' && (
+              <button
+                type="button"
+                onClick={() => switchMode('forgot', { preserveEmail: true })}
+                className="text-sm font-medium text-fbBlue hover:underline text-center cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={toggleMode}
-              className="mx-auto px-6 py-2.5 rounded-lg bg-fbGreen hover:bg-fbGreenHover text-white font-bold text-[15px] transition cursor-pointer"
-            >
-              {isSignUp ? 'Already have an account? Log In' : 'Create new account'}
-            </button>
+            {isOtpStep && (
+              <div className="flex items-center justify-between text-xs px-1 pt-0.5">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={cooldown > 0 || isBusy}
+                  className="font-semibold text-fbBlue hover:underline disabled:text-fbSubtle disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {cooldown > 0 ? `Resend OTP in ${cooldown}s` : 'Resend OTP'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mode === 'signup-otp'
+                      ? switchMode('signup', { resetFields: false })
+                      : switchMode('login', { preserveEmail: true })
+                  }
+                  className="font-medium text-fbMuted hover:text-fbText hover:underline cursor-pointer"
+                >
+                  {mode === 'signup-otp' ? 'Edit signup details' : 'Back to Log In'}
+                </button>
+              </div>
+            )}
+
+            {mode === 'forgot' && (
+              <button
+                type="button"
+                onClick={() => switchMode('login', { preserveEmail: true })}
+                className="text-sm font-medium text-fbMuted hover:text-fbText hover:underline text-center cursor-pointer"
+              >
+                Back to Log In
+              </button>
+            )}
+
+            {(mode === 'login' || mode === 'signup') && (
+              <>
+                <div className="flex items-center gap-3 my-1">
+                  <div className="flex-1 h-px bg-fbDivider" />
+                  <span className="text-xs text-fbMuted uppercase font-medium">or</span>
+                  <div className="flex-1 h-px bg-fbDivider" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => switchMode(mode === 'signup' ? 'login' : 'signup')}
+                  className="mx-auto px-6 py-2.5 rounded-lg bg-fbGreen hover:bg-fbGreenHover text-white font-bold text-[15px] transition cursor-pointer"
+                >
+                  {mode === 'signup'
+                    ? 'Already have an account? Log In'
+                    : 'Create new account'}
+                </button>
+              </>
+            )}
           </form>
 
           <p className="text-xs text-center text-fbMuted mt-5">
-            <span className="font-semibold text-fbText">Share moments</span>, message friends live, and stay connected.
+            <span className="font-semibold text-fbText">Share moments</span>, message friends
+            live, and stay connected.
           </p>
         </div>
       </div>

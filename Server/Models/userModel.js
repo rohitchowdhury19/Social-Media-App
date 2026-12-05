@@ -23,6 +23,10 @@ const UserSchema = mongoose.Schema(
             type: Boolean,
             default: false
         },
+        isVerified: {
+            type: Boolean,
+            default: false
+        },
         profilePicture: String,
         coverPicture: String,
         about: String,
