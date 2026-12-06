@@ -10,6 +10,67 @@ const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
 const MAX_OTP_ATTEMPTS = 5;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OAUTH_STATE_COOKIE = 'google_oauth_state';
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OAUTH_EXCHANGE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+
+const oauthExchangeCodes = new Map();
+
+const parseCookies = (cookieHeader = '') =>
+  String(cookieHeader || '')
+    .split(';')
+    .reduce((acc, part) => {
+      const separatorIdx = part.indexOf('=');
+      if (separatorIdx === -1) return acc;
+      const key = part.slice(0, separatorIdx).trim();
+      const value = part.slice(separatorIdx + 1).trim();
+      if (key) {
+        try {
+          acc[key] = decodeURIComponent(value);
+        } catch {
+          acc[key] = value;
+        }
+      }
+      return acc;
+    }, {});
+
+const getGoogleOAuthConfig = (req) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID || '';
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const redirectUri =
+    process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}/auth/google/callback`;
+
+  return { clientId, clientSecret, clientUrl, redirectUri };
+};
+
+const redirectWithOAuthError = (res, clientUrl, message) =>
+  res.redirect(`${clientUrl}/auth?oauth_error=${encodeURIComponent(message)}`);
+
+const createOAuthExchangeCode = (userId) => {
+  const now = Date.now();
+  for (const [key, entry] of oauthExchangeCodes.entries()) {
+    if (entry.expiresAt < now) {
+      oauthExchangeCodes.delete(key);
+    }
+  }
+
+  const code = crypto.randomBytes(32).toString('hex');
+  oauthExchangeCodes.set(code, {
+    userId: userId.toString(),
+    expiresAt: now + OAUTH_EXCHANGE_TTL_MS,
+  });
+  return code;
+};
+
+const consumeOAuthExchangeCode = (code) => {
+  const entry = oauthExchangeCodes.get(code);
+  oauthExchangeCodes.delete(code);
+  if (!entry || entry.expiresAt < Date.now()) {
+    return null;
+  }
+  return entry.userId;
+};
 
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
@@ -459,31 +520,108 @@ export const resendOtp = async (req, res) => {
   }
 };
 
-// Google OAuth Sign-In / Sign-Up (verifies Google ID token and skips OTP)
-export const googleAuth = async (req, res) => {
-  const { credential } = req.body;
-  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+// Step 1 of Google OAuth 2.0 Authorization Code Flow: Redirect user to Google consent screen
+export const startGoogleOAuth = (req, res) => {
+  const { clientId, clientSecret, clientUrl, redirectUri } = getGoogleOAuthConfig(req);
 
-  if (!googleClientId) {
-    return res.status(500).json({
-      message: 'Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID).',
-    });
+  if (!clientId || !clientSecret) {
+    return redirectWithOAuthError(
+      res,
+      clientUrl,
+      'Google OAuth 2.0 is not configured on the server (missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET).'
+    );
   }
 
-  if (!credential) {
-    return res.status(400).json({ message: 'Google credential token is required.' });
+  const nonce = crypto.randomBytes(24).toString('hex');
+  const state = jwt.sign({ nonce, purpose: 'google_oauth_state' }, process.env.JWT_KEY, {
+    expiresIn: '10m',
+  });
+
+  res.cookie(OAUTH_STATE_COOKIE, nonce, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: OAUTH_STATE_TTL_MS,
+    path: '/auth/google',
+  });
+
+  const client = new OAuth2Client(clientId, clientSecret, redirectUri);
+  const authUrl = client.generateAuthUrl({
+    access_type: 'offline',
+    scope: ['openid', 'email', 'profile'],
+    state,
+    prompt: 'select_account',
+  });
+
+  return res.redirect(authUrl);
+};
+
+// Step 2 of Google OAuth 2.0 Flow: Handle callback, exchange authorization code, upsert user
+export const handleGoogleOAuthCallback = async (req, res) => {
+  const { clientId, clientSecret, clientUrl, redirectUri } = getGoogleOAuthConfig(req);
+  const { code, state, error: oauthError } = req.query;
+  const cookies = parseCookies(req.headers.cookie);
+
+  res.clearCookie(OAUTH_STATE_COOKIE, { path: '/auth/google' });
+
+  if (oauthError) {
+    return redirectWithOAuthError(res, clientUrl, 'Google sign-in was cancelled or denied.');
+  }
+
+  if (!clientId || !clientSecret) {
+    return redirectWithOAuthError(
+      res,
+      clientUrl,
+      'Google OAuth 2.0 is not configured on the server (missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET).'
+    );
+  }
+
+  if (!code || !state) {
+    return redirectWithOAuthError(res, clientUrl, 'Missing Google OAuth authorization parameters.');
   }
 
   try {
-    const client = new OAuth2Client(googleClientId);
-    const ticket = await client.verifyIdToken({
-      idToken: credential,
-      audience: googleClientId,
-    });
-    const payload = ticket.getPayload();
+    const decodedState = jwt.verify(String(state), process.env.JWT_KEY);
+    if (
+      decodedState?.purpose !== 'google_oauth_state' ||
+      !cookies[OAUTH_STATE_COOKIE] ||
+      cookies[OAUTH_STATE_COOKIE] !== decodedState.nonce
+    ) {
+      return redirectWithOAuthError(
+        res,
+        clientUrl,
+        'Invalid OAuth state. Please try signing in with Google again.'
+      );
+    }
+  } catch {
+    return redirectWithOAuthError(
+      res,
+      clientUrl,
+      'Expired or invalid OAuth state. Please try signing in with Google again.'
+    );
+  }
+
+  try {
+    const client = new OAuth2Client(clientId, clientSecret, redirectUri);
+    const { tokens } = await client.getToken(String(code));
+
+    let payload = null;
+    if (tokens.id_token) {
+      const ticket = await client.verifyIdToken({
+        idToken: tokens.id_token,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } else if (tokens.access_token) {
+      client.setCredentials(tokens);
+      const userInfoResponse = await client.request({
+        url: 'https://www.googleapis.com/oauth2/v3/userinfo',
+      });
+      payload = userInfoResponse.data;
+    }
 
     if (!payload?.email || !payload.email_verified) {
-      return res.status(400).json({ message: 'Google account email is not verified.' });
+      return redirectWithOAuthError(res, clientUrl, 'Google account email is not verified.');
     }
 
     const normalizedEmail = normalizeEmail(payload.email);
@@ -494,7 +632,7 @@ export const googleAuth = async (req, res) => {
 
     if (user) {
       let updated = false;
-      if (!user.googleId) {
+      if (!user.googleId && payload.sub) {
         user.googleId = payload.sub;
         updated = true;
       }
@@ -530,10 +668,42 @@ export const googleAuth = async (req, res) => {
       }).save();
     }
 
+    const exchangeCode = createOAuthExchangeCode(user._id);
+    return res.redirect(`${clientUrl}/auth?oauth_code=${encodeURIComponent(exchangeCode)}`);
+  } catch (error) {
+    console.error('Google OAuth 2.0 callback failed:', error.message);
+    return redirectWithOAuthError(
+      res,
+      clientUrl,
+      'Google OAuth 2.0 authentication failed. Please try again.'
+    );
+  }
+};
+
+// Step 3 of Google OAuth 2.0 Flow: Exchange one-time code for app JWT and user profile
+export const exchangeGoogleOAuthCode = async (req, res) => {
+  const { code } = req.body;
+
+  if (!code) {
+    return res.status(400).json({ message: 'OAuth exchange code is required.' });
+  }
+
+  try {
+    const userId = consumeOAuthExchangeCode(String(code));
+    if (!userId) {
+      return res
+        .status(401)
+        .json({ message: 'OAuth sign-in session expired or is invalid. Please try again.' });
+    }
+
+    const user = await UserModel.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User account not found.' });
+    }
+
     const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
     return res.status(200).json({ user: stripPassword(user), token });
   } catch (error) {
-    console.error('Google OAuth verification failed:', error.message);
-    return res.status(401).json({ message: 'Invalid or expired Google credential.' });
+    return res.status(500).json({ message: error.message });
   }
 };

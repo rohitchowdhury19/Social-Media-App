@@ -97,17 +97,17 @@ export const resendOtpCode = (payload) => async () => {
   }
 };
 
-export const googleLogin = (credential) => async (dispatch) => {
+export const completeGoogleOAuth = (code) => async (dispatch) => {
   dispatch({ type: 'AUTH_START' });
   try {
-    const { data } = await AuthApi.googleAuth({ credential });
+    const { data } = await AuthApi.exchangeGoogleOAuthCode(code);
     dispatch({ type: 'AUTH_SUCCESS', data });
     return { ok: true, data };
   } catch (error) {
     dispatch({ type: 'AUTH_FAIL' });
     return {
       ok: false,
-      message: getErrorMessage(error, 'Google sign-in failed. Please try again.'),
+      message: getErrorMessage(error, 'Google OAuth sign-in failed. Please try again.'),
     };
   }
 };
