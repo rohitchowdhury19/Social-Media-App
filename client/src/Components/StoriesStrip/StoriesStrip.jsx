@@ -6,6 +6,9 @@ import { getAllUser } from '../../api/UserRequest';
 import { useSocket } from '../../context/SocketContext';
 import ShareModal from '../ShareModal/ShareModal';
 import { getAvatarUrl, getCoverUrl } from '../../utils/mediaUrl';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('stories-strip');
 
 const StoriesStrip = () => {
   const { user } = useSelector((state) => state.authReducer.authData);
@@ -20,7 +23,7 @@ const StoriesStrip = () => {
         const { data } = await getAllUser();
         setPeople((data || []).filter((person) => person._id !== user._id).slice(0, 8));
       } catch (err) {
-        console.error('Failed to load stories strip:', err);
+        logger.error('Failed to load stories strip', err);
       }
     };
     fetchPeople();

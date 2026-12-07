@@ -4,6 +4,9 @@ import { useSelector } from 'react-redux';
 import { getAllUser } from '../../api/UserRequest';
 import { cn } from '../../utils/clsx';
 import { cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('followers-card');
 
 const FollowersCard = () => {
   const [persons, setPersons] = useState([]);
@@ -15,7 +18,7 @@ const FollowersCard = () => {
         const { data } = await getAllUser();
         setPersons(data || []);
       } catch (err) {
-        console.error('Failed to fetch users:', err);
+        logger.error('Failed to fetch users', err);
       }
     };
     fetchPersons();

@@ -16,6 +16,9 @@ import { getAvatarUrl, getMediaUrl } from '../../utils/mediaUrl';
 import { formatRelativeTime } from '../../utils/formatTime';
 import { cn } from '../../utils/clsx';
 import { avatarClass, cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('post');
 
 const Post = ({ data, author, usersById = {} }) => {
   const dispatch = useDispatch();
@@ -56,7 +59,7 @@ const Post = ({ data, author, usersById = {} }) => {
       setComments((prev) => [...prev, savedComment]);
       setCommentText('');
     } catch (err) {
-      console.error('Failed to comment:', err);
+      logger.error('Failed to comment on post', err);
     }
   };
 

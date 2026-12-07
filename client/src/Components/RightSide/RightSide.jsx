@@ -10,6 +10,9 @@ import { useSocket } from '../../context/SocketContext';
 import { getAvatarUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
 import { buttonClass, cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('right-side');
 
 const RightSide = () => {
   const [modalOpened, setModalOpened] = useState(false);
@@ -23,7 +26,7 @@ const RightSide = () => {
         const { data } = await getAllUser();
         setContacts((data || []).filter((person) => person._id !== user._id));
       } catch (err) {
-        console.error('Failed to load contacts:', err);
+        logger.error('Failed to load contacts', err);
       }
     };
     fetchContacts();

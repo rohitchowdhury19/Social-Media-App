@@ -10,6 +10,9 @@ import { useParams } from 'react-router-dom';
 import * as UserApi from '../../api/UserRequest.js';
 import { cn } from '../../utils/clsx';
 import { cardClass, secondaryButtonClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('info-card');
 
 const InfoCard = () => {
   const [modalOpened, setModalOpened] = useState(false);
@@ -27,7 +30,7 @@ const InfoCard = () => {
           const { data } = await UserApi.getUser(profileUserId);
           setProfileUser(data);
         } catch (err) {
-          console.error('Failed to fetch user info:', err);
+          logger.error('Failed to fetch user info', err);
         }
       }
     };

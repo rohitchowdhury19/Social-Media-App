@@ -5,7 +5,9 @@ import {
 } from "redux";
 import thunk from "redux-thunk";
 import { reducers } from "../reducers";
+import { createLogger } from "../utils/logger";
 
+const logger = createLogger('store');
 
 
 function saveToLocalStorage(store) {
@@ -13,7 +15,7 @@ function saveToLocalStorage(store) {
         const serializedStore = JSON.stringify(store);
         window.localStorage.setItem('store', serializedStore);
     } catch (e) {
-        console.log(e);
+        logger.error('Failed to save Redux store to localStorage', e);
     }
 }
 
@@ -24,7 +26,7 @@ function loadFromLocalStorage() {
         if (serializedStore === null) return undefined;
         return JSON.parse(serializedStore);
     } catch (e) {
-        console.log(e);
+        logger.error('Failed to load Redux store from localStorage', e);
         return undefined;
     }
 }

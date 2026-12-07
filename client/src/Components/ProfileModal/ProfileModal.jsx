@@ -6,6 +6,9 @@ import { uploadImage } from '../../actions/UploadAction';
 import { updateUser } from '../../actions/UserAction';
 import { cn } from '../../utils/clsx';
 import { buttonClass, secondaryButtonClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('profile-modal');
 
 function ProfileModal({ modalOpened, setModalOpened, data }) {
   const { password, ...other } = data;
@@ -52,7 +55,7 @@ function ProfileModal({ modalOpened, setModalOpened, data }) {
       try {
         await dispatch(uploadImage(imgData));
       } catch (error) {
-        console.error(error);
+        logger.error('Failed to upload profile image', error);
       }
     }
 
@@ -66,7 +69,7 @@ function ProfileModal({ modalOpened, setModalOpened, data }) {
       try {
         await dispatch(uploadImage(imgData));
       } catch (error) {
-        console.error(error);
+        logger.error('Failed to upload cover image', error);
       }
     }
 

@@ -1,9 +1,10 @@
 import axios from 'axios';
+import { attachApiLogger } from '../utils/logger';
 
 export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:4000';
 export const GOOGLE_OAUTH_URL = `${API_BASE_URL}/auth/google`;
 
-const API = axios.create({ baseURL: API_BASE_URL });
+const API = attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:auth');
 
 export const logIn = (formData) => API.post('/auth/login', formData);
 

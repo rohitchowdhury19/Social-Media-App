@@ -5,6 +5,9 @@ import { getUser } from '../../api/UserRequest';
 import { getAvatarUrl, getCoverUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
 import { cardClass, secondaryButtonClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('profile-card');
 
 const ProfileCard = ({ location }) => {
   const { user } = useSelector((state) => state.authReducer.authData);
@@ -25,7 +28,7 @@ const ProfileCard = ({ location }) => {
         const { data } = await getUser(profileUserId);
         setProfileUser(data);
       } catch (err) {
-        console.error('Failed to fetch profile user:', err);
+        logger.error('Failed to fetch profile user', err);
       }
     };
 

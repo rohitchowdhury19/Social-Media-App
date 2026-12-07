@@ -20,6 +20,9 @@ import { logOut } from '../../actions/AuthAction';
 import { getAvatarUrl, getCoverUrl, getMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
 import { buttonClass, cardClass, secondaryButtonClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('profile');
 
 const Profile = () => {
   const { id } = useParams();
@@ -50,7 +53,7 @@ const Profile = () => {
           const { data } = await getUser(profileUserId);
           setProfileUser(data);
         } catch (err) {
-          console.error('Failed to fetch profile user:', err);
+          logger.error('Failed to fetch profile user', err);
         }
       }
     };
@@ -63,7 +66,7 @@ const Profile = () => {
         const { data } = await getAllUser();
         setAllUsers((data || []).filter((person) => person._id !== user._id));
       } catch (err) {
-        console.error('Failed to load users:', err);
+        logger.error('Failed to load users', err);
       }
     };
     fetchUsers();

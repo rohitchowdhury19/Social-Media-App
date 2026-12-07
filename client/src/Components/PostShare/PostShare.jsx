@@ -10,6 +10,9 @@ import { uploadPost, uploadToImageKit } from '../../actions/UploadAction';
 import { getAvatarUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
 import { avatarClass, buttonClass, cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('post-share');
 
 const PostShare = ({ compact = false, onPostSuccess }) => {
   const loading = useSelector((state) => state.postReducer.uploading);
@@ -80,7 +83,7 @@ const PostShare = ({ compact = false, onPostSuccess }) => {
         newPost.imageFileId = uploadResult.fileId;
         newPost.mediaType = mediaType;
       } catch (error) {
-        console.error(error);
+        logger.error('Failed to upload media', error);
         setErrorMsg('Failed to upload media: ' + (error.message || 'Please try again.'));
         return;
       }

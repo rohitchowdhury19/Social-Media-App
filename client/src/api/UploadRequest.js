@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { attachApiLogger } from '../utils/logger';
 
-const API = axios.create({ baseURL: 'http://localhost:4000' });
+const API = attachApiLogger(axios.create({ baseURL: 'http://localhost:4000' }), 'api:upload');
 
 export const uploadImage = (data) => API.post('/upload/', data);
 export const uploadPost = (data) => API.post('/post', data);

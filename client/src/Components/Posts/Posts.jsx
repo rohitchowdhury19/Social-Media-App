@@ -6,6 +6,9 @@ import { getAllUser } from '../../api/UserRequest';
 import { useParams } from 'react-router-dom';
 import { cn } from '../../utils/clsx';
 import { cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('posts');
 
 const Posts = () => {
   const params = useParams();
@@ -24,7 +27,7 @@ const Posts = () => {
         const { data } = await getAllUser();
         setUsers(data || []);
       } catch (err) {
-        console.error('Failed to fetch post authors:', err);
+        logger.error('Failed to fetch post authors', err);
       }
     };
     fetchUsers();

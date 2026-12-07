@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { createLogger } from '../utils/logger';
 
+const logger = createLogger('socket');
 const SocketContext = createContext(null);
 
 export const SocketProvider = ({ user, children }) => {
@@ -13,15 +15,25 @@ export const SocketProvider = ({ user, children }) => {
             return;
         }
 
-        socketRef.current = io('http://localhost:4000');
-        setSocket(socketRef.current);
-        socketRef.current.emit('addUser', user._id);
-        socketRef.current.on('getUsers', setOnlineUsers);
+        const socketInstance = io('http://localhost:4000');
+        socketRef.current = socketInstance;
+        setSocket(socketInstance);
+
+        socketInstance.on('connect', () => {
+            logger.debug('Socket connected', { userId: user._id, socketId: socketInstance.id });
+        });
+        socketInstance.on('connect_error', (err) => {
+            logger.warn('Socket connection error', err.message);
+        });
+
+        socketInstance.emit('addUser', user._id);
+        socketInstance.on('getUsers', setOnlineUsers);
 
         return () => {
-            socketRef.current?.disconnect();
+            socketInstance.disconnect();
             socketRef.current = null;
             setSocket(null);
+            logger.debug('Socket disconnected', { userId: user._id });
         };
     }, [user?._id]);
 

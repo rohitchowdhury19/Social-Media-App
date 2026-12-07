@@ -18,6 +18,9 @@ import { getAvatarUrl } from '../../utils/mediaUrl';
 import { formatRelativeTime } from '../../utils/formatTime';
 import { cn } from '../../utils/clsx';
 import { cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('chat');
 
 const Chat = () => {
   const { user } = useSelector((state) => state.authReducer.authData);
@@ -40,7 +43,7 @@ const Chat = () => {
       const { data } = await getConversations(user._id);
       setConversations(data || []);
     } catch (err) {
-      console.error('Failed to refresh conversations:', err);
+      logger.error('Failed to refresh conversations', err);
     }
   }, [user._id]);
 
@@ -68,7 +71,7 @@ const Chat = () => {
           }
         }
       } catch (err) {
-        console.error('Failed to load chat data:', err);
+        logger.error('Failed to load chat data', err);
       }
     };
 
@@ -84,7 +87,7 @@ const Chat = () => {
         setMessages(data || []);
         markMessagesRead(currentChat._id, user._id);
       } catch (err) {
-        console.error('Failed to fetch messages:', err);
+        logger.error('Failed to fetch messages', err);
       }
     };
 
@@ -137,7 +140,7 @@ const Chat = () => {
       setCurrentChat(data);
       await refreshConversations();
     } catch (err) {
-      console.error('Failed to start conversation:', err);
+      logger.error('Failed to start conversation', err);
     }
   };
 
@@ -157,7 +160,7 @@ const Chat = () => {
       setNewMessage('');
       refreshConversations();
     } catch (err) {
-      console.error('Failed to send message:', err);
+      logger.error('Failed to send message', err);
     }
   };
 

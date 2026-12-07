@@ -23,6 +23,9 @@ import {
 import { logOut } from '../../actions/AuthAction';
 import { useSocket } from '../../context/SocketContext';
 import ShareModal from '../ShareModal/ShareModal';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('navbar');
 import { getAvatarUrl } from '../../utils/mediaUrl';
 import { formatRelativeTime } from '../../utils/formatTime';
 import { cn } from '../../utils/clsx';
@@ -57,7 +60,7 @@ const Navbar = () => {
         setUsers(usersRes.data || []);
         setNotifications(notifRes.data || []);
       } catch (err) {
-        console.error('Failed to load navbar data:', err);
+        logger.error('Failed to load navbar data', err);
       }
     };
 
@@ -126,7 +129,7 @@ const Navbar = () => {
       await markAllNotificationsRead(user._id);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     } catch (err) {
-      console.error('Failed to mark all notifications read:', err);
+      logger.error('Failed to mark all notifications read', err);
     }
   };
 
@@ -138,7 +141,7 @@ const Navbar = () => {
           prev.map((n) => (n._id === notif._id ? { ...n, isRead: true } : n))
         );
       } catch (err) {
-        console.error('Failed to mark notification read:', err);
+        logger.error('Failed to mark notification read', err);
       }
     }
     setShowNotifMenu(false);

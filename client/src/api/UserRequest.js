@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { attachApiLogger } from '../utils/logger';
 
-const API = axios.create({ baseURL: 'http://localhost:4000' });
+const API = attachApiLogger(axios.create({ baseURL: 'http://localhost:4000' }), 'api:user');
 
 
 API.interceptors.request.use((req) => {

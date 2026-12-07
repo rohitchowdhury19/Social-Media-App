@@ -16,6 +16,9 @@ import { getAvatarUrl } from '../../utils/mediaUrl';
 import { formatRelativeTime } from '../../utils/formatTime';
 import { cn } from '../../utils/clsx';
 import { cardClass } from '../../utils/styles';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('notifications');
 
 const Notifications = () => {
   const { user } = useSelector((state) => state.authReducer.authData);
@@ -31,7 +34,7 @@ const Notifications = () => {
         const { data } = await getNotifications(user._id);
         setNotifications(data || []);
       } catch (err) {
-        console.error('Failed to load notifications:', err);
+        logger.error('Failed to load notifications', err);
       }
     };
 
@@ -66,7 +69,7 @@ const Notifications = () => {
       await markAllNotificationsRead(user._id);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     } catch (err) {
-      console.error('Failed to mark all read:', err);
+      logger.error('Failed to mark all read', err);
     }
   };
 
@@ -80,7 +83,7 @@ const Notifications = () => {
           )
         );
       } catch (err) {
-        console.error('Failed to mark read:', err);
+        logger.error('Failed to mark read', err);
       }
     }
 
