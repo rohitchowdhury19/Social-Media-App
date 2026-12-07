@@ -5,6 +5,9 @@ import { OAuth2Client } from 'google-auth-library';
 import UserModel from '../Models/userModel.js';
 import OtpModel from '../Models/otpModel.js';
 import { sendOtpEmail } from '../utils/mailer.js';
+import { createLogger } from '../utils/logger.js';
+
+const logger = createLogger('auth');
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
@@ -671,7 +674,7 @@ export const handleGoogleOAuthCallback = async (req, res) => {
     const exchangeCode = createOAuthExchangeCode(user._id);
     return res.redirect(`${clientUrl}/auth?oauth_code=${encodeURIComponent(exchangeCode)}`);
   } catch (error) {
-    console.error('Google OAuth 2.0 callback failed:', error.message);
+    logger.error('Google OAuth 2.0 callback failed', { error });
     return redirectWithOAuthError(
       res,
       clientUrl,

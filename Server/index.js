@@ -12,7 +12,10 @@ import NotificationRoute from './Routes/NotificationRoute.js';
 import ConversationRoute from './Routes/ConversationRoute.js';
 import MessageRoute from './Routes/MessageRoute.js';
 import { initSocket } from './Socket/socket.js';
+import requestLogger from './Middleware/requestLogger.js';
+import { createLogger } from './utils/logger.js';
 
+const logger = createLogger('server');
 
 // Routes
 const app = express();
@@ -29,15 +32,19 @@ app.use('/images', express.static('images'));
 app.use(bodyParser.json({ limit: "30mb", extended: true }));
 app.use(bodyParser.urlencoded({ limit: "30mb", extended: true }));
 app.use(cors());
+app.use(requestLogger);
 
 dotenv.config();
 
 mongoose.connect
     (process.env.MONGO_DB, { useNewUrlParser: true, useUnifiedTopology: true }
-    ).then(() =>
-        server.listen(process.env.PORT, () => console.log(`listening at ${process.env.PORT}`))
-    ).catch((error) =>
-        console.log(error)
+    ).then(() => {
+        logger.info('Connected to MongoDB');
+        server.listen(process.env.PORT, () =>
+            logger.info(`Server listening on port ${process.env.PORT}`)
+        );
+    }).catch((error) =>
+        logger.error('Failed to connect to MongoDB', { error })
     )
 
 

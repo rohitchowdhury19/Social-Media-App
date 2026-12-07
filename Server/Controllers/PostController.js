@@ -3,6 +3,9 @@ import mongoose from 'mongoose';
 import UserModel from "../Models/userModel.js";
 import { createNotification } from './NotificationController.js';
 import imagekit from '../config/imagekit.js';
+import { createLogger } from '../utils/logger.js';
+
+const logger = createLogger('post');
 
 // ImageKit auth params for client-side upload
 export const imagekitAuth = (req, res) => {
@@ -73,7 +76,7 @@ export const updatePost = async (req, res) => {
                 try {
                     await imagekit.deleteFile(post.imageFileId);
                 } catch (err) {
-                    console.error('ImageKit delete failed on update:', err.message);
+                    logger.error('ImageKit delete failed on update', { postId, error: err });
                 }
             }
             await post.updateOne({ $set: req.body })
@@ -102,7 +105,7 @@ export const deletePost = async (req, res) => {
                 try {
                     await imagekit.deleteFile(post.imageFileId);
                 } catch (err) {
-                    console.error('ImageKit delete failed:', err.message);
+                    logger.error('ImageKit delete failed', { postId: id, error: err });
                 }
             }
             await post.deleteOne();

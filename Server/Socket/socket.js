@@ -1,5 +1,7 @@
 import { Server } from 'socket.io';
+import { createLogger } from '../utils/logger.js';
 
+const logger = createLogger('socket');
 let io;
 const onlineUsers = new Map();
 
@@ -12,9 +14,12 @@ export const initSocket = (server) => {
     });
 
     io.on('connection', (socket) => {
+        logger.debug('Socket connected', { socketId: socket.id });
+
         socket.on('addUser', (userId) => {
             if (userId) {
                 onlineUsers.set(userId, socket.id);
+                logger.debug('User online', { userId, onlineCount: onlineUsers.size });
                 io.emit('getUsers', Array.from(onlineUsers.keys()));
             }
         });
@@ -23,6 +28,7 @@ export const initSocket = (server) => {
             for (const [userId, socketId] of onlineUsers.entries()) {
                 if (socketId === socket.id) {
                     onlineUsers.delete(userId);
+                    logger.debug('User offline', { userId, onlineCount: onlineUsers.size });
                     break;
                 }
             }

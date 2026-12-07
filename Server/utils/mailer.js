@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
+import { createLogger } from './logger.js';
 
+const logger = createLogger('mailer');
 let cachedEtherealPromise = null;
 
 const escapeHtml = (value = '') =>
@@ -120,10 +122,9 @@ export const sendOtpEmail = async ({ to, otp, purpose, name = 'there', expiryMin
     try {
       transportContext = await getEtherealTransporter();
     } catch (error) {
-      console.warn(
-        '[Mailer] SMTP not configured and Ethereal test account unavailable; falling back to local console transport:',
-        error.message
-      );
+      logger.warn('SMTP not configured and Ethereal test account unavailable; falling back to local console transport', {
+        error: error.message,
+      });
       transportContext = {
         transporter: nodemailer.createTransport({ jsonTransport: true }),
         defaultFrom: process.env.EMAIL_FROM || 'SocialBook <no-reply@socialbook.local>',
@@ -191,9 +192,9 @@ export const sendOtpEmail = async ({ to, otp, purpose, name = 'there', expiryMin
     : null;
 
   if (previewUrl) {
-    console.log(`[Mailer] Preview OTP email for ${to}: ${previewUrl}`);
+    logger.info('Preview OTP email generated', { to, purpose, previewUrl });
   } else if (transportContext.isJsonFallback) {
-    console.log(`[Mailer] Local OTP email (${purpose}) for ${to}: ${otp}`);
+    logger.info(`Local OTP email (${purpose}) for ${to}: ${otp}`);
   }
 
   return {
