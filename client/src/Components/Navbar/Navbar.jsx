@@ -23,6 +23,7 @@ import {
 import { logOut } from '../../actions/AuthAction';
 import { useSocket } from '../../context/SocketContext';
 import ShareModal from '../ShareModal/ShareModal';
+import FunstagramLogo from '../../Img/logo.png';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('navbar');
@@ -207,10 +208,14 @@ const Navbar = () => {
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               to="/home"
-              className="w-10 h-10 rounded-full bg-fb-brand flex items-center justify-center text-white font-extrabold text-2xl shrink-0 shadow-sm hover:brightness-105 transition"
-              title="SocialBook Home"
+              className="w-10 h-10 rounded-full overflow-hidden shrink-0 shadow-sm hover:brightness-105 transition"
+              title="Funstagram Home"
             >
-              S
+              <img
+                src={FunstagramLogo}
+                alt="Funstagram"
+                className="w-full h-full object-cover"
+              />
             </Link>
 
             <div ref={searchRef} className="relative">
@@ -218,7 +223,7 @@ const Navbar = () => {
                 <SearchRoundedIcon className="text-fbMuted !text-[20px] shrink-0" />
                 <input
                   type="text"
-                  placeholder="Search SocialBook"
+                  placeholder="Search Funstagram"
                   className="bg-transparent border-0 outline-none text-sm text-fbText placeholder:text-fbMuted w-full min-w-0"
                   value={query}
                   onFocus={() => setShowSearchResults(true)}

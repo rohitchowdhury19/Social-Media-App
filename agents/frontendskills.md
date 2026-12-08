@@ -1,7 +1,7 @@
 # Frontend Agent Skills & Architecture Guide
 
 ## 1. Overview & Agent Role
-The **Frontend Agent** is responsible for developing, maintaining, and extending the client-side user interface of the Social Media Web Application. The application is a single-page React app (SPA) featuring social networking capabilities: user authentication, timeline feed with rich media (photos/videos), post interactions (likes, comments, sharing, deletion), user profile customization, follow/unfollow mechanisms, real-time 1-on-1 chat, and real-time activity notifications.
+The **Frontend Agent** is responsible for developing, maintaining, and extending the client-side user interface of **Funstagram**. The application is a single-page React app (SPA) featuring social networking capabilities: user authentication, timeline feed with rich media (photos/videos), post interactions (likes, comments, sharing, deletion), user profile customization, follow/unfollow mechanisms, real-time 1-on-1 chat, and real-time activity notifications.
 
 ### Primary Domain Responsibilities
 - Implementing responsive UI components and pages using React, CSS, and component libraries.
@@ -45,7 +45,7 @@ client/
 ├── public/
 │   ├── index.html              # HTML5 entry template with root div
 │   ├── manifest.json           # Web app manifest
-│   ├── rc_logo.jpg             # App branding favicon/logo
+│   ├── funstagram-logo.png     # App branding favicon/logo
 │   └── robots.txt              # Search engine crawler policies
 ├── src/
 │   ├── actions/                # Redux async Thunk action creators

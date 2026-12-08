@@ -1,7 +1,7 @@
 {
-  "name": "social-media-app",
+  "name": "funstagram",
   "version": "1.0.0",
-  "description": "A full-stack social media web application built using the MERN stack.",
+  "description": "Funstagram — A full-stack social media web application built using the MERN stack.",
   "main": "index.js",
   "workspaces": [
     "client",

@@ -12,6 +12,7 @@ import {
   verifySignUpOtp,
 } from '../../actions/AuthAction';
 import { GOOGLE_OAUTH_URL } from '../../api/AuthRequest';
+import FunstagramLogo from '../../Img/logo.png';
 import { cn } from '../../utils/clsx';
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -331,16 +332,18 @@ const Auth = () => {
         {/* Left Hero */}
         <div className="flex flex-col items-center lg:items-start text-center lg:text-left max-w-[480px]">
           <div className="flex items-center gap-3 mb-3">
-            <div className="w-12 h-12 rounded-2xl bg-fb-brand flex items-center justify-center text-white font-extrabold text-3xl shadow-fb-md">
-              S
-            </div>
+            <img
+              src={FunstagramLogo}
+              alt="Funstagram logo"
+              className="w-12 h-12 rounded-2xl object-cover shadow-fb-md shrink-0"
+            />
             <span className="text-4xl sm:text-5xl font-extrabold tracking-tight text-fbBlue">
-              SocialBook
+              Funstagram
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-fbText mb-2">Welcome !</h1>
           <p className="text-lg sm:text-2xl text-fbText/90 leading-snug font-normal">
-            Connect with friends and the world around you on SocialBook.
+            Connect with friends and the world around you on Funstagram.
           </p>
         </div>
 

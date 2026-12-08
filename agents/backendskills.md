@@ -1,7 +1,7 @@
 # Backend Agent Skills & Architecture Guide
 
 ## 1. Overview & Agent Role
-The **Backend Agent** is responsible for architecting, implementing, securing, and maintaining the server-side services, databases, real-time communication channels, and external cloud integrations for the Social Media Web Application. The backend is an Express.js application powered by Node.js, utilizing MongoDB (via Mongoose) as the primary data store, Socket.IO for real-time duplex communication, ImageKit for cloud media storage, and JSON Web Tokens (JWT) for stateless authentication.
+The **Backend Agent** is responsible for architecting, implementing, securing, and maintaining the server-side services, databases, real-time communication channels, and external cloud integrations for **Funstagram**. The backend is an Express.js application powered by Node.js, utilizing MongoDB (via Mongoose) as the primary data store, Socket.IO for real-time duplex communication, ImageKit for cloud media storage, and JSON Web Tokens (JWT) for stateless authentication.
 
 ### Primary Domain Responsibilities
 - Architecting robust, scalable RESTful APIs following standard HTTP status codes and REST conventions.

@@ -16,25 +16,25 @@ const getPurposeCopy = (purpose) => {
   switch (purpose) {
     case 'signup':
       return {
-        subject: 'Verify your SocialBook account',
-        heading: 'Welcome to SocialBook!',
+        subject: 'Verify your Funstagram account',
+        heading: 'Welcome to Funstagram!',
         intro: 'Use the one-time verification code below to complete your account registration.',
       };
     case 'login':
       return {
-        subject: 'Your SocialBook login verification code',
+        subject: 'Your Funstagram login verification code',
         heading: 'Two-Step Login Verification',
         intro: 'Enter the one-time verification code below to finish signing in to your account.',
       };
     case 'reset':
       return {
-        subject: 'Reset your SocialBook password',
+        subject: 'Reset your Funstagram password',
         heading: 'Password Reset Request',
-        intro: 'Use the one-time verification code below to reset your SocialBook password.',
+        intro: 'Use the one-time verification code below to reset your Funstagram password.',
       };
     default:
       return {
-        subject: 'Your SocialBook verification code',
+        subject: 'Your Funstagram verification code',
         heading: 'Verification Code',
         intro: 'Use the one-time verification code below to continue.',
       };
@@ -63,7 +63,7 @@ const createConfiguredTransporter = () => {
         secure: SMTP_SECURE === 'true',
         ...(user && pass ? { auth: { user, pass } } : {}),
       }),
-      defaultFrom: process.env.EMAIL_FROM || user || 'no-reply@socialbook.local',
+      defaultFrom: process.env.EMAIL_FROM || user || 'no-reply@funstagram.local',
       isTestAccount: false,
     };
   }
@@ -99,7 +99,7 @@ const getEtherealTransporter = async () => {
             pass: testAccount.pass,
           },
         }),
-        defaultFrom: process.env.EMAIL_FROM || `SocialBook <${testAccount.user}>`,
+        defaultFrom: process.env.EMAIL_FROM || `Funstagram <${testAccount.user}>`,
         isTestAccount: true,
       }))
       .catch((error) => {
@@ -127,7 +127,7 @@ export const sendOtpEmail = async ({ to, otp, purpose, name = 'there', expiryMin
       });
       transportContext = {
         transporter: nodemailer.createTransport({ jsonTransport: true }),
-        defaultFrom: process.env.EMAIL_FROM || 'SocialBook <no-reply@socialbook.local>',
+        defaultFrom: process.env.EMAIL_FROM || 'Funstagram <no-reply@funstagram.local>',
         isTestAccount: true,
         isJsonFallback: true,
       };
@@ -153,8 +153,8 @@ export const sendOtpEmail = async ({ to, otp, purpose, name = 'there', expiryMin
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f0f2f5; padding: 32px 16px; color: #050505;">
       <div style="max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 32px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);">
         <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 20px;">
-          <span style="display: inline-block; width: 34px; height: 34px; line-height: 34px; text-align: center; border-radius: 8px; background: #1877F2; color: #ffffff; font-weight: 800; font-size: 20px;">S</span>
-          <span style="font-size: 22px; font-weight: 800; color: #1877F2;">SocialBook</span>
+          <span style="display: inline-block; width: 34px; height: 34px; line-height: 34px; text-align: center; border-radius: 8px; background: #1877F2; background-image: linear-gradient(135deg, #1877F2 0%, #0C57C4 100%); color: #ffffff; font-weight: 800; font-size: 20px;">F</span>
+          <span style="font-size: 22px; font-weight: 800; color: #1877F2;">Funstagram</span>
         </div>
         <h2 style="margin: 0 0 12px; font-size: 20px; color: #050505;">${heading}</h2>
         <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.5; color: #65676b;">

@@ -42,7 +42,7 @@ const LogoSearch = () => {
   return (
     <div className={cn('flex gap-3 relative items-start z-[5]')}>
 
-      <img src={Logo} alt="" className="w-16 h-16 object-contain shrink-0" />
+      <img src={Logo} alt="Funstagram" className="w-12 h-12 rounded-xl object-cover shrink-0 shadow-sm" />
 
       <div className={cn('flex bg-inputColor rounded-[10px] p-[5px] relative min-w-[12rem]')}>
         <input

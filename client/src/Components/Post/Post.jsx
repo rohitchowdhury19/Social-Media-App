@@ -35,7 +35,7 @@ const Post = ({ data, author, usersById = {} }) => {
 
   const authorName = author
     ? `${author.firstname} ${author.lastname}`
-    : data.name || 'SocialBook User';
+    : data.name || 'Funstagram User';
   const isAuthorOnline = onlineUsers?.includes(data.userId);
 
   const handleLike = () => {

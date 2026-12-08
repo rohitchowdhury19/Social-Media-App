@@ -1,15 +1,15 @@
 {
-  "short_name": "Social Media App",
-  "name": "Social Media Web App",
+  "short_name": "Funstagram",
+  "name": "Funstagram — Social Media Web App",
   "icons": [
     {
-      "src": "rc_logo.jpg",
+      "src": "funstagram-logo.png",
       "sizes": "192x192 512x512",
-      "type": "image/jpeg"
+      "type": "image/png"
     }
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#000000",
+  "theme_color": "#1877F2",
   "background_color": "#ffffff"
 }
