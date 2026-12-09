@@ -36,10 +36,33 @@ Funstagram is a full-stack social media web application built using the MERN sta
 - Express.js
 - MongoDB
 - Mongoose
+- Redis (`ioredis`, `@socket.io/redis-adapter`)
 - JWT
 - Bcrypt
 - Multer
 - Socket.IO
+
+## Running with Docker
+
+Run the full stack (`nginx`, `server`, `mongo`, and `redis`) using Docker Compose:
+
+```bash
+docker compose up --build -d
+```
+
+Central Nginx gateway (`http://localhost`):
+- **`/`**: Serves the built React client SPA directly
+- **`/api/*`**: Proxied to backend Express server (`/api/health` -> `/health`)
+- **`/socket.io/*`**: Proxied to Socket.IO (WebSocket + polling)
+- **`/images/*`**: Proxied to backend uploaded images
+- **MongoDB**: `localhost:27017`
+- **Redis**: `localhost:6379`
+
+To run only Redis for local Node development:
+
+```bash
+docker compose up -d redis
+```
 
 ## Folder Structure
 

@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { attachApiLogger } from '../utils/logger';
+import { API_BASE_URL } from './config';
 
-const API = attachApiLogger(axios.create({ baseURL: 'http://localhost:4000' }), 'api:post');
+const API = attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:post');
 
 export const getTimelinePosts = (id) => API.get(`/post/${id}/timeline`);
 export const likePost = (id, userId) => API.put(`post/${id}/like_dislike`, { userId: userId })

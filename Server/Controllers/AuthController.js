@@ -6,6 +6,7 @@ import UserModel from '../Models/userModel.js';
 import OtpModel from '../Models/otpModel.js';
 import { sendOtpEmail } from '../utils/mailer.js';
 import { createLogger } from '../utils/logger.js';
+import { cacheKeys, delCache } from '../utils/cache.js';
 
 const logger = createLogger('auth');
 
@@ -279,6 +280,7 @@ export const verifySignupOtp = async (req, res) => {
     });
 
     const user = await newUser.save();
+    await delCache(cacheKeys.allUsers());
     await OtpModel.deleteMany({ email: normalizedEmail, purpose: 'signup' });
 
     const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
@@ -540,10 +542,12 @@ export const startGoogleOAuth = (req, res) => {
     expiresIn: '10m',
   });
 
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+
   res.cookie(OAUTH_STATE_COOKIE, nonce, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     maxAge: OAUTH_STATE_TTL_MS,
     path: '/auth/google',
   });
@@ -649,6 +653,7 @@ export const handleGoogleOAuthCallback = async (req, res) => {
       }
       if (updated) {
         await user.save();
+        await delCache(cacheKeys.user(user._id.toString()), cacheKeys.allUsers());
       }
     } else {
       const fullNameParts = String(payload.name || '')
@@ -669,6 +674,7 @@ export const handleGoogleOAuthCallback = async (req, res) => {
         profilePicture: payload.picture || '',
         isVerified: true,
       }).save();
+      await delCache(cacheKeys.allUsers());
     }
 
     const exchangeCode = createOAuthExchangeCode(user._id);

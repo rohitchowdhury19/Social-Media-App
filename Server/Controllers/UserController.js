@@ -2,18 +2,28 @@ import UserModel from "../Models/userModel.js";
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { createNotification } from "./NotificationController.js";
+import {
+    CACHE_TTL,
+    cacheKeys,
+    delCache,
+    delCachePattern,
+    getCache,
+    getOrSetCache,
+    setCache,
+} from "../utils/cache.js";
 
 
 // get All users
 export const getAllUsers = async (req, res) => {
 
     try {
-        let users = await UserModel.find();
-
-        users = users.map((user) => {
-            const { password, ...otherDetails } = user._doc;
-            return otherDetails;
-        })
+        const users = await getOrSetCache(cacheKeys.allUsers(), CACHE_TTL.ALL_USERS, async () => {
+            const docs = await UserModel.find();
+            return docs.map((user) => {
+                const { password, ...otherDetails } = user._doc;
+                return otherDetails;
+            });
+        });
 
         res.status(200).json(users);
 
@@ -29,18 +39,23 @@ export const getUser = async (req, res) => {
     const id = req.params.id;
 
     try {
+        const cachedUser = await getCache(cacheKeys.user(id));
+        if (cachedUser) {
+            return res.status(200).json(cachedUser);
+        }
 
         const user = await UserModel.findById(id);
 
         if (user) {
-            const { password, ...otherDetails } = user._doc
-            res.status(200).json(otherDetails)
+            const { password, ...otherDetails } = user._doc;
+            await setCache(cacheKeys.user(id), otherDetails, CACHE_TTL.USER);
+            res.status(200).json(otherDetails);
         } else {
-            res.status(404).json("Please, Try again it is invaild user!")
+            res.status(404).json("Please, Try again it is invaild user!");
         }
     }
     catch (error) {
-        res.status(500).json(error)
+        res.status(500).json(error);
     }
 }
 
@@ -62,6 +77,7 @@ export const updateUser = async (req, res) => {
 
         try {
             const user = await UserModel.findByIdAndUpdate(id, req.body, { new: true });
+            await delCache(cacheKeys.user(id), cacheKeys.allUsers());
 
             const token = jwt.sign(
                 { email: user.email, id: user._id },
@@ -89,6 +105,10 @@ export const deleteUser = async (req, res) => {
     if (_id === id || currentUserAdminStatus) {
         try {
             await UserModel.findByIdAndDelete(id);
+            await Promise.all([
+                delCache(cacheKeys.user(id), cacheKeys.allUsers()),
+                delCachePattern(cacheKeys.timelinePattern()),
+            ]);
             res.status(200).json("User deleted successfully")
         } catch (error) {
             res.status(500).json(error)
@@ -118,6 +138,12 @@ export const followUser = async (req, res) => {
             if (!followUser.followers.includes(_id)) {
                 await followUser.updateOne({ $push: { followers: _id } })
                 await followingUser.updateOne({ $push: { following: id } })
+                await delCache(
+                    cacheKeys.user(id),
+                    cacheKeys.user(_id),
+                    cacheKeys.allUsers(),
+                    cacheKeys.timeline(_id)
+                );
                 await createNotification({
                     recipientId: id,
                     senderId: _id,
@@ -156,6 +182,12 @@ export const UnFollowUser = async (req, res) => {
             if (followUser.followers.includes(_id)) {
                 await followUser.updateOne({ $pull: { followers: _id } })
                 await followingUser.updateOne({ $pull: { following: id } })
+                await delCache(
+                    cacheKeys.user(id),
+                    cacheKeys.user(_id),
+                    cacheKeys.allUsers(),
+                    cacheKeys.timeline(_id)
+                );
 
                 res.status(200).json("User Unfollowed!")
             } else {

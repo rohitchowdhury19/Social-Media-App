@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { SOCKET_URL } from '../api/config';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('socket');
@@ -15,7 +16,7 @@ export const SocketProvider = ({ user, children }) => {
             return;
         }
 
-        const socketInstance = io('http://localhost:4000');
+        const socketInstance = io(SOCKET_URL);
         socketRef.current = socketInstance;
         setSocket(socketInstance);
 

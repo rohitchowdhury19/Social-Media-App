@@ -11,45 +11,42 @@ import UploadRoute from './Routes/UploadRoute.js';
 import NotificationRoute from './Routes/NotificationRoute.js';
 import ConversationRoute from './Routes/ConversationRoute.js';
 import MessageRoute from './Routes/MessageRoute.js';
-import { initSocket } from './Socket/socket.js';
+import { closeSocket, initSocket } from './Socket/socket.js';
 import requestLogger from './Middleware/requestLogger.js';
+import { apiLimiter } from './Middleware/rateLimiter.js';
+import { closeRedis, initRedis, isRedisReady } from './config/redis.js';
 import { createLogger } from './utils/logger.js';
+
+dotenv.config();
 
 const logger = createLogger('server');
 
 // Routes
 const app = express();
+app.set('trust proxy', 1);
 const server = createServer(app);
-initSocket(server);
-
 
 // to serve images for public (public folder)
 app.use(express.static('public'));
 app.use('/images', express.static('images'));
 
-
 // MiddleWare
-app.use(bodyParser.json({ limit: "30mb", extended: true }));
-app.use(bodyParser.urlencoded({ limit: "30mb", extended: true }));
+app.use(bodyParser.json({ limit: '30mb', extended: true }));
+app.use(bodyParser.urlencoded({ limit: '30mb', extended: true }));
 app.use(cors());
 app.use(requestLogger);
 
-dotenv.config();
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    redis: isRedisReady() ? 'connected' : 'fallback',
+  });
+});
 
-mongoose.connect
-    (process.env.MONGO_DB, { useNewUrlParser: true, useUnifiedTopology: true }
-    ).then(() => {
-        logger.info('Connected to MongoDB');
-        server.listen(process.env.PORT, () =>
-            logger.info(`Server listening on port ${process.env.PORT}`)
-        );
-    }).catch((error) =>
-        logger.error('Failed to connect to MongoDB', { error })
-    )
-
+app.use(apiLimiter);
 
 // uses of routes
-
 app.use('/auth', AuthRoute);
 app.use('/user', UserRoute);
 app.use('/post', PostRoute);
@@ -57,3 +54,38 @@ app.use('/upload', UploadRoute);
 app.use('/notification', NotificationRoute);
 app.use('/conversation', ConversationRoute);
 app.use('/message', MessageRoute);
+
+const startServer = async () => {
+  try {
+    await mongoose.connect(process.env.MONGO_DB, {
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+    });
+    logger.info('Connected to MongoDB');
+
+    const redisConnected = await initRedis();
+    if (!redisConnected) {
+      logger.info('Starting server with in-memory fallback (Redis not connected)');
+    }
+
+    await initSocket(server);
+
+    const port = process.env.PORT || 4000;
+    server.listen(port, () => logger.info(`Server listening on port ${port}`));
+  } catch (error) {
+    logger.error('Failed to connect to MongoDB', { error });
+  }
+};
+
+const shutdown = async (signal) => {
+  logger.info(`Received ${signal}; shutting down gracefully`);
+  await closeSocket();
+  await closeRedis();
+  await mongoose.connection.close().catch(() => {});
+  server.close(() => process.exit(0));
+};
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+void startServer();

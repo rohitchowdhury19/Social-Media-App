@@ -1,0 +1,88 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: funstagram-mongo
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')", '--quiet']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: funstagram-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    build:
+      context: ./Server
+      dockerfile: Dockerfile
+    container_name: funstagram-server
+    restart: unless-stopped
+    expose:
+      - '4000'
+    env_file:
+      - path: ./Server/.env
+        required: false
+    environment:
+      PORT: 4000
+      MONGO_DB: mongodb://mongo:27017/socialmedia
+      REDIS_URL: redis://redis:6379
+      CLIENT_URL: ${CLIENT_URL:-http://localhost}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/api/auth/google/callback}
+      JWT_KEY: ${JWT_KEY:-my_super_secret_jwt_key_12345}
+    volumes:
+      - ./Server/public/images:/app/public/images
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health').then((res) => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-/api}
+        REACT_APP_PUBLIC_FOLDER: ${REACT_APP_PUBLIC_FOLDER:-/images/}
+        REACT_APP_GOOGLE_CLIENT_ID: ${REACT_APP_GOOGLE_CLIENT_ID:-}
+        REACT_APP_IMAGEKIT_PUBLIC_KEY: ${REACT_APP_IMAGEKIT_PUBLIC_KEY:-}
+    container_name: funstagram-nginx
+    restart: unless-stopped
+    ports:
+      - '80:80'
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  mongo_data:
+  redis_data:
