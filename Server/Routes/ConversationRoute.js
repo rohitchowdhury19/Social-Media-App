@@ -3,6 +3,7 @@ import {
   createConversation,
   getUserConversations,
 } from '../Controllers/ConversationController.js';
+import authMiddleWare from '../Middleware/authMiddleWare.js';
 import { validateBody, validateParams } from '../Middleware/validate.js';
 
 const router = express.Router();
@@ -24,7 +25,7 @@ const createConversationValidation = validateBody(
 
 const userIdParam = validateParams({ userId: 'objectId' });
 
-router.post('/', createConversationValidation, createConversation);
-router.get('/:userId', userIdParam, getUserConversations);
+router.post('/', authMiddleWare, createConversationValidation, createConversation);
+router.get('/:userId', userIdParam, authMiddleWare, getUserConversations);
 
 export default router;

@@ -38,8 +38,8 @@ const followValidation = validateBody({
   _id: { type: 'objectId', required: true, label: 'Follower user ID' },
 });
 
-router.get('/', getAllUsers);
-router.get('/:id', userIdParam, getUser);
+router.get('/', authMiddleWare, getAllUsers);
+router.get('/:id', userIdParam, authMiddleWare, getUser);
 router.put('/:id', userIdParam, authMiddleWare, updateUserValidation, updateUser);
 router.delete('/:id', userIdParam, authMiddleWare, deleteUser);
 router.put('/:id/follow', userIdParam, authMiddleWare, followValidation, followUser);

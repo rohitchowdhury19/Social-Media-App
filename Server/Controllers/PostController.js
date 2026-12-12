@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import UserModel from '../Models/userModel.js';
 import { createNotification } from './NotificationController.js';
 import imagekit from '../config/imagekit.js';
+import { hasValidMediaSignature } from '../Middleware/security.js';
 import { pickAllowedFields } from '../Middleware/validate.js';
 import { createLogger } from '../utils/logger.js';
 import {
@@ -55,10 +56,20 @@ export const imagekitAuth = (req, res) => {
 export const createPost = async (req, res) => {
   try {
     const postFields = pickAllowedFields(req.body, ALLOWED_POST_CREATE_FIELDS);
+    if (String(postFields.userId) !== String(req.userId)) {
+      return res.status(403).json({ message: 'You can only create posts for your own account.' });
+    }
+
     let image = postFields.image;
     let imageFileId = postFields.imageFileId;
 
     if (req.file) {
+      if (!hasValidMediaSignature(req.file.buffer, req.file.mimetype)) {
+        return res.status(400).json({
+          message: 'Uploaded file content does not match a supported image or video format.',
+        });
+      }
+
       const result = await imagekit.upload({
         file: req.file.buffer,
         fileName: req.file.originalname,
@@ -76,9 +87,9 @@ export const createPost = async (req, res) => {
 
     await newPost.save();
     await invalidateTimelinesForAuthor(newPost.userId);
-    res.status(200).json(newPost);
+    return res.status(200).json(newPost);
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };
 
@@ -107,7 +118,7 @@ export const getPost = async (req, res) => {
 // Update a Post
 export const updatePost = async (req, res) => {
   const postId = req.params.id;
-  const { userId } = req.body;
+  const authUserId = req.userId || req.body.userId;
 
   try {
     const post = await postModel.findById(postId);
@@ -115,7 +126,7 @@ export const updatePost = async (req, res) => {
       return res.status(404).json({ message: 'Post not found.' });
     }
 
-    if (post.userId !== userId) {
+    if (post.userId !== authUserId) {
       return res.status(403).json('Action forbidden');
     }
 
@@ -150,8 +161,7 @@ export const updatePost = async (req, res) => {
 // delete a post
 export const deletePost = async (req, res) => {
   const id = req.params.id;
-  const { userId, _id } = req.body;
-  const requestUserId = userId || _id;
+  const requestUserId = req.userId || req.body.userId || req.body._id;
 
   try {
     const post = await postModel.findById(id);
@@ -186,6 +196,10 @@ export const deletePost = async (req, res) => {
 export const like_dislike_Post = async (req, res) => {
   const id = req.params.id;
   const { userId } = req.body;
+
+  if (String(userId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot like posts on behalf of another user.' });
+  }
 
   try {
     const post = await postModel.findById(id);
@@ -225,6 +239,10 @@ export const commentPost = async (req, res) => {
   const id = req.params.id;
   const { userId, name, text } = req.body;
 
+  if (String(userId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot comment on behalf of another user.' });
+  }
+
   if (!text || !text.trim()) {
     return res.status(400).json('Comment cannot be empty.');
   }
@@ -258,6 +276,10 @@ export const commentPost = async (req, res) => {
 // Get timeline Posts
 export const timeline = async (req, res) => {
   const userId = req.params.id;
+
+  if (String(userId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Access denied to another user timeline.' });
+  }
 
   try {
     const posts = await getOrSetCache(cacheKeys.timeline(userId), CACHE_TTL.TIMELINE, async () => {

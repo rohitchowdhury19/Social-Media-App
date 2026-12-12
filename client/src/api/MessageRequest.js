@@ -1,8 +1,11 @@
 import axios from 'axios';
 import { attachApiLogger } from '../utils/logger';
+import { attachAuthInterceptor } from './authInterceptor';
 import { API_BASE_URL } from './config';
 
-const API = attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:message');
+const API = attachAuthInterceptor(
+  attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:message')
+);
 
 export const getConversations = (userId) => API.get(`/conversation/${userId}`);
 export const createConversation = (senderId, receiverId) =>

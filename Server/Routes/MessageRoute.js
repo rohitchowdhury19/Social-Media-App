@@ -5,6 +5,8 @@ import {
   markMessagesAsRead,
   reactToMessage,
 } from '../Controllers/MessageController.js';
+import authMiddleWare from '../Middleware/authMiddleWare.js';
+import { messageLimiter } from '../Middleware/rateLimiter.js';
 import { validateBody, validateParams } from '../Middleware/validate.js';
 
 const router = express.Router();
@@ -78,9 +80,22 @@ const reactValidation = validateBody({
   emoji: { type: 'string', required: true, minLength: 1, maxLength: 16, label: 'Emoji' },
 });
 
-router.post('/', createMessageValidation, createMessage);
-router.get('/:conversationId', conversationIdParam, getMessages);
-router.put('/:conversationId/read', conversationIdParam, markReadValidation, markMessagesAsRead);
-router.put('/:messageId/react', messageIdParam, reactValidation, reactToMessage);
+router.post('/', authMiddleWare, messageLimiter, createMessageValidation, createMessage);
+router.get('/:conversationId', conversationIdParam, authMiddleWare, getMessages);
+router.put(
+  '/:conversationId/read',
+  conversationIdParam,
+  authMiddleWare,
+  markReadValidation,
+  markMessagesAsRead
+);
+router.put(
+  '/:messageId/react',
+  messageIdParam,
+  authMiddleWare,
+  messageLimiter,
+  reactValidation,
+  reactToMessage
+);
 
 export default router;

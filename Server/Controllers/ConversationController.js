@@ -9,6 +9,10 @@ export const createConversation = async (req, res) => {
     return res.status(400).json({ message: 'senderId and receiverId are required.' });
   }
 
+  if (String(senderId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot create conversations for another user.' });
+  }
+
   if (String(senderId) === String(receiverId)) {
     return res.status(400).json({ message: 'Cannot create a conversation with yourself.' });
   }
@@ -46,6 +50,10 @@ export const createConversation = async (req, res) => {
 export const getUserConversations = async (req, res) => {
   try {
     const userId = req.params.userId;
+    if (String(userId) !== String(req.userId)) {
+      return res.status(403).json({ message: 'Access denied to another user conversations.' });
+    }
+
     const conversations = await ConversationModel.find({
       members: { $in: [userId] },
     }).sort({ updatedAt: -1 });

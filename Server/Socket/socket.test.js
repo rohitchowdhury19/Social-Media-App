@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { io as createClient } from 'socket.io-client';
 import { closeSocket, initSocket } from './socket.js';
+import { signAuthToken } from '../utils/jwt.js';
 
 const waitForEvent = (socket, eventName, timeoutMs = 3000) =>
   new Promise((resolve, reject) => {
@@ -20,9 +21,11 @@ const waitForEvent = (socket, eventName, timeoutMs = 3000) =>
   });
 
 const connectUser = async (port, userId) => {
+  const token = signAuthToken({ id: userId, email: `${userId}@example.com` });
   const client = createClient(`http://127.0.0.1:${port}`, {
     transports: ['websocket'],
     forceNew: true,
+    auth: { token },
   });
 
   await waitForEvent(client, 'connect');
@@ -37,6 +40,7 @@ describe('Socket.IO Messenger & Call Signaling', () => {
   let port;
 
   before(async () => {
+    process.env.JWT_KEY = process.env.JWT_KEY || 'test_jwt_secret_key';
     httpServer = createServer();
     await initSocket(httpServer);
     await new Promise((resolve) => {
@@ -52,7 +56,36 @@ describe('Socket.IO Messenger & Call Signaling', () => {
     await new Promise((resolve) => httpServer.close(() => resolve()));
   });
 
-  it('delivers typing indicators between connected users', async () => {
+  it('rejects unauthenticated or invalid-token socket connections', async () => {
+    const unauthClient = createClient(`http://127.0.0.1:${port}`, {
+      transports: ['websocket'],
+      forceNew: true,
+      reconnection: false,
+    });
+
+    try {
+      const err = await waitForEvent(unauthClient, 'connect_error');
+      assert.match(err.message, /authentication/i);
+    } finally {
+      unauthClient.disconnect();
+    }
+
+    const badTokenClient = createClient(`http://127.0.0.1:${port}`, {
+      transports: ['websocket'],
+      forceNew: true,
+      reconnection: false,
+      auth: { token: 'invalid.jwt.token' },
+    });
+
+    try {
+      const err = await waitForEvent(badTokenClient, 'connect_error');
+      assert.match(err.message, /invalid|expired|authentication/i);
+    } finally {
+      badTokenClient.disconnect();
+    }
+  });
+
+  it('delivers typing indicators bound to authenticated user identity', async () => {
     const alice = await connectUser(port, 'user-alice');
     const bob = await connectUser(port, 'user-bob');
 
@@ -60,7 +93,7 @@ describe('Socket.IO Messenger & Call Signaling', () => {
       const typingStartPromise = waitForEvent(bob, 'typing:start');
       alice.emit('typing:start', {
         conversationId: 'conv-123',
-        senderId: 'user-alice',
+        senderId: 'spoofed-user',
         receiverId: 'user-bob',
       });
       const startPayload = await typingStartPromise;
@@ -75,6 +108,7 @@ describe('Socket.IO Messenger & Call Signaling', () => {
       });
       const stopPayload = await typingStopPromise;
       assert.equal(stopPayload.conversationId, 'conv-123');
+      assert.equal(stopPayload.senderId, 'user-alice');
     } finally {
       alice.disconnect();
       bob.disconnect();

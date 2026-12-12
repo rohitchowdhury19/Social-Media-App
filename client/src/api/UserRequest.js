@@ -1,18 +1,11 @@
 import axios from 'axios';
 import { attachApiLogger } from '../utils/logger';
+import { attachAuthInterceptor } from './authInterceptor';
 import { API_BASE_URL } from './config';
 
-const API = attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:user');
-
-
-API.interceptors.request.use((req) => {
-    if (localStorage.getItem('profile')) {
-        req.headers.Authorization = `Bearer ${JSON.parse(localStorage.getItem('profile')).token}`;
-    }
-
-    return req;
-})
-
+const API = attachAuthInterceptor(
+  attachApiLogger(axios.create({ baseURL: API_BASE_URL }), 'api:user')
+);
 
 export const getUser = (userId) => API.get(`/user/${userId}`);
 

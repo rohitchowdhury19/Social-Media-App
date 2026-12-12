@@ -1,12 +1,16 @@
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import UserModel from '../Models/userModel.js';
 import OtpModel from '../Models/otpModel.js';
 import { sendOtpEmail } from '../utils/mailer.js';
 import { createLogger } from '../utils/logger.js';
 import { cacheKeys, delCache } from '../utils/cache.js';
+import {
+  signAuthToken,
+  signOAuthStateToken,
+  verifyOAuthStateToken,
+} from '../utils/jwt.js';
 
 const logger = createLogger('auth');
 
@@ -17,6 +21,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OAUTH_STATE_COOKIE = 'google_oauth_state';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OAUTH_EXCHANGE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const MAX_OAUTH_EXCHANGE_CODES = 5000;
 
 const oauthExchangeCodes = new Map();
 
@@ -57,6 +62,11 @@ const createOAuthExchangeCode = (userId) => {
     if (entry.expiresAt < now) {
       oauthExchangeCodes.delete(key);
     }
+  }
+
+  if (oauthExchangeCodes.size >= MAX_OAUTH_EXCHANGE_CODES) {
+    const oldestKey = oauthExchangeCodes.keys().next().value;
+    if (oldestKey) oauthExchangeCodes.delete(oldestKey);
   }
 
   const code = crypto.randomBytes(32).toString('hex');
@@ -283,7 +293,7 @@ export const verifySignupOtp = async (req, res) => {
     await delCache(cacheKeys.allUsers());
     await OtpModel.deleteMany({ email: normalizedEmail, purpose: 'signup' });
 
-    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+    const token = signAuthToken({ email: user.email, id: user._id });
     return res.status(200).json({ user: stripPassword(user), token });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -302,7 +312,7 @@ export const loginUser = async (req, res) => {
   try {
     const user = await findUserByEmail(normalizedEmail);
     if (!user) {
-      return res.status(404).json({ message: 'Invalid email or password.' });
+      return res.status(401).json({ message: 'Invalid email or password.' });
     }
 
     if (!user.password) {
@@ -314,7 +324,7 @@ export const loginUser = async (req, res) => {
 
     const validity = await bcrypt.compare(String(password), user.password);
     if (!validity) {
-      return res.status(400).json({ message: 'Invalid email or password.' });
+      return res.status(401).json({ message: 'Invalid email or password.' });
     }
 
     const result = await issueOtp({
@@ -371,7 +381,7 @@ export const verifyLoginOtp = async (req, res) => {
 
     await OtpModel.deleteMany({ email: normalizeEmail(user.email), purpose: 'login' });
 
-    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+    const token = signAuthToken({ email: user.email, id: user._id });
     return res.status(200).json({ user: stripPassword(user), token });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -538,9 +548,7 @@ export const startGoogleOAuth = (req, res) => {
   }
 
   const nonce = crypto.randomBytes(24).toString('hex');
-  const state = jwt.sign({ nonce, purpose: 'google_oauth_state' }, process.env.JWT_KEY, {
-    expiresIn: '10m',
-  });
+  const state = signOAuthStateToken(nonce);
 
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
 
@@ -588,7 +596,7 @@ export const handleGoogleOAuthCallback = async (req, res) => {
   }
 
   try {
-    const decodedState = jwt.verify(String(state), process.env.JWT_KEY);
+    const decodedState = verifyOAuthStateToken(String(state));
     if (
       decodedState?.purpose !== 'google_oauth_state' ||
       !cookies[OAUTH_STATE_COOKIE] ||
@@ -710,7 +718,7 @@ export const exchangeGoogleOAuthCode = async (req, res) => {
       return res.status(404).json({ message: 'User account not found.' });
     }
 
-    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+    const token = signAuthToken({ email: user.email, id: user._id });
     return res.status(200).json({ user: stripPassword(user), token });
   } catch (error) {
     return res.status(500).json({ message: error.message });

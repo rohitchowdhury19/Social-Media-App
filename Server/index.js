@@ -14,6 +14,11 @@ import MessageRoute from './Routes/MessageRoute.js';
 import { closeSocket, initSocket } from './Socket/socket.js';
 import requestLogger from './Middleware/requestLogger.js';
 import { apiLimiter } from './Middleware/rateLimiter.js';
+import {
+  getAllowedOrigins,
+  sanitizeRequest,
+  securityHeaders,
+} from './Middleware/security.js';
 import { closeRedis, initRedis, isRedisReady } from './config/redis.js';
 import { createLogger } from './utils/logger.js';
 
@@ -23,17 +28,48 @@ const logger = createLogger('server');
 
 // Routes
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 const server = createServer(app);
 
-// to serve images for public (public folder)
-app.use(express.static('public'));
-app.use('/images', express.static('images'));
+// Baseline HTTP security headers
+app.use(securityHeaders);
 
-// MiddleWare
-app.use(bodyParser.json({ limit: '30mb', extended: true }));
-app.use(bodyParser.urlencoded({ limit: '30mb', extended: true }));
-app.use(cors());
+// Restrictive CORS origin policy
+const allowedOrigins = getAllowedOrigins();
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      const err = new Error('Origin not allowed by CORS policy.');
+      err.statusCode = 403;
+      return callback(err);
+    },
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  })
+);
+
+// Static files with dotfile denial and nosniff headers
+const staticOptions = {
+  dotfiles: 'deny',
+  index: false,
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  },
+};
+app.use(express.static('public', staticOptions));
+app.use('/images', express.static('public/images', staticOptions));
+
+// Request parsing & NoSQL/prototype sanitization
+app.use(bodyParser.json({ limit: '2mb', extended: true }));
+app.use(bodyParser.urlencoded({ limit: '2mb', extended: true }));
+app.use(sanitizeRequest);
 app.use(requestLogger);
 
 app.get('/health', (req, res) => {
@@ -55,7 +91,7 @@ app.use('/notification', NotificationRoute);
 app.use('/conversation', ConversationRoute);
 app.use('/message', MessageRoute);
 
-// Central request/upload validation error handler
+// Central request/upload/security error handler
 app.use((err, req, res, next) => {
   if (!err) return next();
 

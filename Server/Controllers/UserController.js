@@ -1,8 +1,8 @@
 import UserModel from '../Models/userModel.js';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import { createNotification } from './NotificationController.js';
 import { pickAllowedFields } from '../Middleware/validate.js';
+import { signAuthToken } from '../utils/jwt.js';
 import {
   CACHE_TTL,
   cacheKeys,
@@ -26,17 +26,21 @@ const ALLOWED_USER_UPDATE_FIELDS = [
   'coverPicture',
 ];
 
-const stripPassword = (userDoc) => {
-  const { password, ...otherDetails } = userDoc._doc || userDoc;
-  return otherDetails;
+const stripSensitive = (userDoc, includePrivate = false) => {
+  const { password, googleId, isAdmin, ...otherDetails } = userDoc._doc || userDoc;
+  if (includePrivate) {
+    return { ...otherDetails, isAdmin };
+  }
+  const { email: _email, ...publicProfile } = otherDetails;
+  return publicProfile;
 };
 
-// get All users
+// get All users (authenticated directory; strips sensitive PII)
 export const getAllUsers = async (req, res) => {
   try {
     const users = await getOrSetCache(cacheKeys.allUsers(), CACHE_TTL.ALL_USERS, async () => {
       const docs = await UserModel.find();
-      return docs.map(stripPassword);
+      return docs.map((user) => stripSensitive(user, false));
     });
 
     res.status(200).json(users);
@@ -48,24 +52,24 @@ export const getAllUsers = async (req, res) => {
 // get a user
 export const getUser = async (req, res) => {
   const id = req.params.id;
+  const isOwner = String(req.userId || '') === String(id);
 
   try {
     const cachedUser = await getCache(cacheKeys.user(id));
     if (cachedUser) {
-      return res.status(200).json(cachedUser);
+      return res.status(200).json(stripSensitive(cachedUser, isOwner));
     }
 
     const user = await UserModel.findById(id);
 
     if (user) {
-      const safeUser = stripPassword(user);
-      await setCache(cacheKeys.user(id), safeUser, CACHE_TTL.USER);
-      res.status(200).json(safeUser);
-    } else {
-      res.status(404).json({ message: 'User not found.' });
+      const safeForCache = stripSensitive(user, false);
+      await setCache(cacheKeys.user(id), safeForCache, CACHE_TTL.USER);
+      return res.status(200).json(stripSensitive(user, isOwner));
     }
+    return res.status(404).json({ message: 'User not found.' });
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };
 
@@ -101,25 +105,27 @@ export const updateUser = async (req, res) => {
 
     await delCache(cacheKeys.user(id), cacheKeys.allUsers());
 
-    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+    const token = signAuthToken({ email: user.email, id: user._id });
 
-    return res.status(200).json({ user: stripPassword(user), token });
+    return res.status(200).json({ user: stripSensitive(user, true), token });
   } catch (error) {
     return res.status(500).json(error);
   }
 };
 
-// Delete a User
+// Delete a User (only account owner or verified DB admin)
 export const deleteUser = async (req, res) => {
   const id = req.params.id;
   const authUserId = req.userId || req.body._id;
-  const { currentUserAdminStatus } = req.body || {};
-
-  if (authUserId !== id && !currentUserAdminStatus) {
-    return res.status(403).json('Access Denied! You can only delete your own profile');
-  }
 
   try {
+    if (authUserId !== id) {
+      const requester = await UserModel.findById(authUserId).select('isAdmin').lean();
+      if (!requester?.isAdmin) {
+        return res.status(403).json('Access Denied! You can only delete your own profile');
+      }
+    }
+
     const deleted = await UserModel.findByIdAndDelete(id);
     if (!deleted) {
       return res.status(404).json({ message: 'User not found.' });

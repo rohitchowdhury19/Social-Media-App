@@ -8,6 +8,8 @@ import {
   onRedisReady,
 } from '../config/redis.js';
 import { createLogger } from '../utils/logger.js';
+import { getAllowedOrigins } from '../Middleware/security.js';
+import { verifyAuthToken } from '../utils/jwt.js';
 
 const logger = createLogger('socket');
 
@@ -145,16 +147,42 @@ const isUserOnline = async (userId) => {
 };
 
 export const initSocket = async (server) => {
-  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/+$/, '');
-  const allowedOrigins = Array.from(
-    new Set([clientUrl, 'http://localhost', 'http://localhost:3000'])
-  );
+  const allowedOrigins = getAllowedOrigins();
 
   io = new Server(server, {
     cors: {
       origin: allowedOrigins,
       methods: ['GET', 'POST', 'PUT'],
+      credentials: true,
     },
+  });
+
+  // Authenticate every Socket.IO handshake using JWT
+  io.use((socket, next) => {
+    try {
+      const authHeader = socket.handshake.headers?.authorization;
+      const rawToken =
+        socket.handshake.auth?.token ||
+        (authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader?.trim());
+
+      if (!rawToken) {
+        return next(new Error('Authentication token is required.'));
+      }
+
+      const decoded = verifyAuthToken(rawToken);
+      if (!decoded?.id) {
+        return next(new Error('Invalid authentication token.'));
+      }
+
+      socket.data.userId = String(decoded.id);
+      return next();
+    } catch (error) {
+      logger.warn('Socket authentication failed', {
+        socketId: socket.id,
+        reason: error?.message,
+      });
+      return next(new Error('Invalid or expired authentication token.'));
+    }
   });
 
   await attachRedisAdapter();
@@ -173,27 +201,24 @@ export const initSocket = async (server) => {
   }
 
   io.on('connection', (socket) => {
-    logger.debug('Socket connected', { socketId: socket.id });
+    const authUserId = socket.data?.userId;
+    logger.debug('Socket connected', { socketId: socket.id, userId: authUserId });
 
-    socket.on('addUser', async (userId) => {
-      const normalizedUserId = asNonEmptyString(
-        typeof userId === 'string' ? userId : userId?.toString?.(),
-        128
-      );
-      if (!normalizedUserId || normalizedUserId === '[object Object]') return;
+    const registerSocketUser = async () => {
+      if (!authUserId) return;
 
       const previousUserId = onlineSockets.get(socket.id);
-      if (previousUserId && previousUserId !== normalizedUserId) {
+      if (previousUserId && previousUserId !== authUserId) {
         socket.leave(userRoom(previousUserId));
       }
 
-      onlineSockets.set(socket.id, normalizedUserId);
-      socket.join(userRoom(normalizedUserId));
+      onlineSockets.set(socket.id, authUserId);
+      socket.join(userRoom(authUserId));
 
       const redis = getRedisClient();
       if (redis) {
         try {
-          await redis.hset(PRESENCE_KEY, socket.id, normalizedUserId);
+          await redis.hset(PRESENCE_KEY, socket.id, authUserId);
           await redis.expire(PRESENCE_KEY, PRESENCE_TTL_SECONDS);
         } catch (error) {
           logger.debug('Failed to store socket presence in Redis', { reason: error?.message });
@@ -202,44 +227,47 @@ export const initSocket = async (server) => {
 
       const onlineUsers = await getOnlineUserIds();
       logger.debug('User online', {
-        userId: normalizedUserId,
+        userId: authUserId,
         onlineCount: onlineUsers.length,
       });
       io.emit('getUsers', onlineUsers);
+    };
+
+    void registerSocketUser();
+
+    socket.on('addUser', async () => {
+      await registerSocketUser();
     });
 
-    // Typing indicators
+    // Typing indicators (senderId bound to verified socket user)
     socket.on('typing:start', (payload) => {
-      if (!isPlainObject(payload)) return;
+      if (!isPlainObject(payload) || !authUserId) return;
       const conversationId = asNonEmptyString(payload.conversationId, 128);
-      const senderId = asNonEmptyString(payload.senderId, 128);
       const receiverId = asNonEmptyString(payload.receiverId, 128);
-      if (!conversationId || !senderId || !receiverId || senderId === receiverId) return;
-      emitToUser(receiverId, 'typing:start', { conversationId, senderId });
+      if (!conversationId || !receiverId || authUserId === receiverId) return;
+      emitToUser(receiverId, 'typing:start', { conversationId, senderId: authUserId });
     });
 
     socket.on('typing:stop', (payload) => {
-      if (!isPlainObject(payload)) return;
+      if (!isPlainObject(payload) || !authUserId) return;
       const conversationId = asNonEmptyString(payload.conversationId, 128);
-      const senderId = asNonEmptyString(payload.senderId, 128);
       const receiverId = asNonEmptyString(payload.receiverId, 128);
-      if (!conversationId || !senderId || !receiverId || senderId === receiverId) return;
-      emitToUser(receiverId, 'typing:stop', { conversationId, senderId });
+      if (!conversationId || !receiverId || authUserId === receiverId) return;
+      emitToUser(receiverId, 'typing:stop', { conversationId, senderId: authUserId });
     });
 
     // Audio & Video Call Signaling
     socket.on('call:initiate', async (payload) => {
-      if (!isPlainObject(payload)) return;
+      if (!isPlainObject(payload) || !authUserId) return;
       const callId = asNonEmptyString(payload.callId, 160);
       const targetId = asNonEmptyString(payload.targetUserId, 128);
-      if (!callId || !targetId) return;
-
-      const callerId = onlineSockets.get(socket.id);
-      if (callerId && callerId === targetId) return;
+      if (!callId || !targetId || authUserId === targetId) return;
 
       const callType = payload.callType === 'video' ? 'video' : 'audio';
       const conversationId = asNonEmptyString(payload.conversationId, 128) || null;
-      const caller = isPlainObject(payload.caller) ? payload.caller : null;
+      const caller = isPlainObject(payload.caller)
+        ? { ...payload.caller, _id: authUserId }
+        : { _id: authUserId };
 
       const online = await isUserOnline(targetId);
       if (!online) {
@@ -271,15 +299,16 @@ export const initSocket = async (server) => {
     });
 
     socket.on('call:accept', (payload) => {
-      if (!isPlainObject(payload)) return;
+      if (!isPlainObject(payload) || !authUserId) return;
       const callId = asNonEmptyString(payload.callId, 160);
       const callerSocketId = asNonEmptyString(payload.callerSocketId, 128);
       if (!callId || !callerSocketId) return;
 
       const callerId = asNonEmptyString(payload.callerId, 128);
-      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
       const callType = payload.callType === 'video' ? 'video' : 'audio';
-      const callee = isPlainObject(payload.callee) ? payload.callee : null;
+      const callee = isPlainObject(payload.callee)
+        ? { ...payload.callee, _id: authUserId }
+        : { _id: authUserId };
 
       socketCalls.set(socket.id, {
         callId,
@@ -300,18 +329,15 @@ export const initSocket = async (server) => {
         callee,
       });
 
-      if (targetUserId) {
-        socket.to(userRoom(targetUserId)).emit('call:handled-elsewhere', { callId });
-      }
+      socket.to(userRoom(authUserId)).emit('call:handled-elsewhere', { callId });
     });
 
     socket.on('call:reject', (payload) => {
-      if (!isPlainObject(payload)) return;
+      if (!isPlainObject(payload) || !authUserId) return;
       const callId = asNonEmptyString(payload.callId, 160);
       const callerSocketId = asNonEmptyString(payload.callerSocketId, 128);
       if (!callId || !callerSocketId) return;
 
-      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
       const reason = payload.reason === 'busy' ? 'busy' : 'declined';
 
       const callerEntry = socketCalls.get(callerSocketId);
@@ -324,8 +350,8 @@ export const initSocket = async (server) => {
         reason,
       });
 
-      if (targetUserId && reason !== 'busy') {
-        socket.to(userRoom(targetUserId)).emit('call:handled-elsewhere', { callId });
+      if (reason !== 'busy') {
+        socket.to(userRoom(authUserId)).emit('call:handled-elsewhere', { callId });
       }
     });
 

@@ -143,3 +143,19 @@ export const authAttemptLimiter = createRateLimiter({
   keyPrefix: 'auth-attempt',
   message: 'Too many authentication attempts. Please try again later.',
 });
+
+export const uploadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 40,
+  keyPrefix: 'upload',
+  keyGenerator: (req) => req.userId || getClientIp(req),
+  message: 'Too many file uploads. Please wait before uploading again.',
+});
+
+export const messageLimiter = createRateLimiter({
+  windowMs: 60 * 1000, // 1 minute
+  max: 120,
+  keyPrefix: 'message',
+  keyGenerator: (req) => req.userId || getClientIp(req),
+  message: 'You are sending messages too quickly. Please slow down.',
+});

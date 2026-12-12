@@ -57,6 +57,7 @@ describe('Validation Helpers', () => {
 describe('Backend Route Validation & Auth Middleware', () => {
   let server;
   let baseUrl;
+  let authHeader;
 
   const postJson = async (path, body, headers = {}) => {
     const res = await fetch(`${baseUrl}${path}`, {
@@ -78,6 +79,11 @@ describe('Backend Route Validation & Auth Middleware', () => {
 
   before(async () => {
     process.env.JWT_KEY = process.env.JWT_KEY || 'test_jwt_secret_key';
+    const token = jwt.sign({ id: VALID_ID_1, email: 'alice@example.com' }, process.env.JWT_KEY, {
+      algorithm: 'HS256',
+      expiresIn: '1h',
+    });
+    authHeader = { Authorization: `Bearer ${token}` };
 
     const app = express();
     app.use(express.json());
@@ -114,9 +120,8 @@ describe('Backend Route Validation & Auth Middleware', () => {
     });
     assert.equal(invalid.status, 401);
 
-    const validToken = jwt.sign({ id: VALID_ID_1 }, process.env.JWT_KEY);
     const ok = await fetch(`${baseUrl}/protected-test`, {
-      headers: { Authorization: `Bearer ${validToken}` },
+      headers: authHeader,
     });
     assert.equal(ok.status, 200);
     const okBody = await ok.json();
@@ -161,58 +166,68 @@ describe('Backend Route Validation & Auth Middleware', () => {
       '/message/invalid-id',
       '/notification/invalid-id',
     ]) {
-      const res = await fetch(`${baseUrl}${path}`);
+      const res = await fetch(`${baseUrl}${path}`, { headers: authHeader });
       assert.equal(res.status, 400, `Expected 400 for ${path}`);
     }
   });
 
   it('validates post creation and comments', async () => {
-    const emptyPost = await postJson('/post', { userId: VALID_ID_1, desc: '   ' });
+    const emptyPost = await postJson('/post', { userId: VALID_ID_1, desc: '   ' }, authHeader);
     assert.equal(emptyPost.status, 400);
 
-    const unsafeUrlPost = await postJson('/post', {
-      userId: VALID_ID_1,
-      image: 'javascript:alert(1)',
-    });
+    const unsafeUrlPost = await postJson(
+      '/post',
+      { userId: VALID_ID_1, image: 'javascript:alert(1)' },
+      authHeader
+    );
     assert.equal(unsafeUrlPost.status, 400);
 
-    const badComment = await putJson(`/post/${VALID_ID_1}/comment`, {
-      userId: VALID_ID_1,
-      name: 'Alice',
-      text: '   ',
-    });
+    const badComment = await putJson(
+      `/post/${VALID_ID_1}/comment`,
+      { userId: VALID_ID_1, name: 'Alice', text: '   ' },
+      authHeader
+    );
     assert.equal(badComment.status, 400);
   });
 
   it('validates conversation, message, reaction, and upload payloads', async () => {
-    const selfConv = await postJson('/conversation', {
-      senderId: VALID_ID_1,
-      receiverId: VALID_ID_1,
-    });
+    const selfConv = await postJson(
+      '/conversation',
+      { senderId: VALID_ID_1, receiverId: VALID_ID_1 },
+      authHeader
+    );
     assert.equal(selfConv.status, 400);
 
-    const emptyMsg = await postJson('/message', {
-      conversationId: VALID_ID_2,
-      senderId: VALID_ID_1,
-      text: '',
-    });
+    const emptyMsg = await postJson(
+      '/message',
+      { conversationId: VALID_ID_2, senderId: VALID_ID_1, text: '' },
+      authHeader
+    );
     assert.equal(emptyMsg.status, 400);
 
-    const badCallMsg = await postJson('/message', {
-      conversationId: VALID_ID_2,
-      senderId: VALID_ID_1,
-      messageType: 'call',
-      callInfo: { callType: 'hologram', status: 'completed', durationSeconds: 10 },
-    });
+    const badCallMsg = await postJson(
+      '/message',
+      {
+        conversationId: VALID_ID_2,
+        senderId: VALID_ID_1,
+        messageType: 'call',
+        callInfo: { callType: 'hologram', status: 'completed', durationSeconds: 10 },
+      },
+      authHeader
+    );
     assert.equal(badCallMsg.status, 400);
 
-    const badReact = await putJson(`/message/${VALID_ID_1}/react`, {
-      userId: VALID_ID_2,
-      emoji: '',
-    });
+    const badReact = await putJson(
+      `/message/${VALID_ID_1}/react`,
+      { userId: VALID_ID_1, emoji: '' },
+      authHeader
+    );
     assert.equal(badReact.status, 400);
 
-    const emptyUpload = await fetch(`${baseUrl}/upload`, { method: 'POST' });
+    const emptyUpload = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: authHeader,
+    });
     assert.equal(emptyUpload.status, 400);
   });
 });

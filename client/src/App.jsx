@@ -17,7 +17,7 @@ function App() {
   const user = useSelector((state) => state.authReducer.authData);
 
   return (
-    <SocketProvider user={user?.user}>
+    <SocketProvider user={user?.user} token={user?.token}>
       <MessengerProvider user={user?.user}>
         <CallProvider user={user?.user}>
           <div className="min-h-screen bg-fbBg text-fbText pb-16 md:pb-0">

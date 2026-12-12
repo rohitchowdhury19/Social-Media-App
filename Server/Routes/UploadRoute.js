@@ -1,6 +1,9 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
+import authMiddleWare from '../Middleware/authMiddleWare.js';
+import { uploadLimiter } from '../Middleware/rateLimiter.js';
+import { isAllowedUploadFile, verifyDiskUploadSignature } from '../Middleware/security.js';
 import { createLogger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -31,30 +34,34 @@ const upload = multer({
   storage,
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (
-      file.mimetype?.startsWith('image/') ||
-      file.mimetype?.startsWith('video/')
-    ) {
+    if (isAllowedUploadFile(file)) {
       cb(null, true);
     } else {
-      const err = new Error('Only image and video files are allowed.');
+      const err = new Error('Only supported image (JPEG, PNG, GIF, WebP) and video (MP4, WebM, MOV, OGG) files are allowed.');
       err.statusCode = 400;
       cb(err, false);
     }
   },
 });
 
-router.post('/', upload.single('file'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ message: 'A valid image or video file is required.' });
-  }
+router.post(
+  '/',
+  authMiddleWare,
+  uploadLimiter,
+  upload.single('file'),
+  verifyDiskUploadSignature,
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ message: 'A valid image or video file is required.' });
+    }
 
-  try {
-    return res.status(200).json('File Upload Successfully');
-  } catch (error) {
-    logger.error('File upload failed', { error });
-    return res.status(500).json(error);
+    try {
+      return res.status(200).json('File Upload Successfully');
+    } catch (error) {
+      logger.error('File upload failed', { error });
+      return res.status(500).json(error);
+    }
   }
-});
+);
 
 export default router;

@@ -10,6 +10,9 @@ import {
   timeline,
   updatePost,
 } from '../Controllers/PostController.js';
+import authMiddleWare from '../Middleware/authMiddleWare.js';
+import { uploadLimiter } from '../Middleware/rateLimiter.js';
+import { isAllowedUploadFile } from '../Middleware/security.js';
 import { isValidObjectId, validateBody, validateParams } from '../Middleware/validate.js';
 
 const router = express.Router();
@@ -18,13 +21,10 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (
-      file.mimetype?.startsWith('image/') ||
-      file.mimetype?.startsWith('video/')
-    ) {
+    if (isAllowedUploadFile(file)) {
       cb(null, true);
     } else {
-      const err = new Error('Only image and video files are allowed.');
+      const err = new Error('Only supported image (JPEG, PNG, GIF, WebP) and video (MP4, WebM, MOV, OGG) files are allowed.');
       err.statusCode = 400;
       cb(err, false);
     }
@@ -84,13 +84,20 @@ const commentPostValidation = validateBody({
   text: { type: 'string', required: true, minLength: 1, maxLength: 1000, label: 'Comment' },
 });
 
-router.get('/imagekit/auth', imagekitAuth);
-router.post('/', upload.single('image'), createPostValidation, createPost);
-router.get('/:id', postIdParam, getPost);
-router.put('/:id', postIdParam, updatePostValidation, updatePost);
-router.delete('/:id', postIdParam, deletePostValidation, deletePost);
-router.put('/:id/like_dislike', postIdParam, likePostValidation, like_dislike_Post);
-router.put('/:id/comment', postIdParam, commentPostValidation, commentPost);
-router.get('/:id/timeline', postIdParam, timeline);
+router.get('/imagekit/auth', authMiddleWare, imagekitAuth);
+router.post(
+  '/',
+  authMiddleWare,
+  uploadLimiter,
+  upload.single('image'),
+  createPostValidation,
+  createPost
+);
+router.get('/:id', postIdParam, authMiddleWare, getPost);
+router.put('/:id', postIdParam, authMiddleWare, updatePostValidation, updatePost);
+router.delete('/:id', postIdParam, authMiddleWare, deletePostValidation, deletePost);
+router.put('/:id/like_dislike', postIdParam, authMiddleWare, likePostValidation, like_dislike_Post);
+router.put('/:id/comment', postIdParam, authMiddleWare, commentPostValidation, commentPost);
+router.get('/:id/timeline', postIdParam, authMiddleWare, timeline);
 
 export default router;

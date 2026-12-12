@@ -63,16 +63,23 @@ export const createMessage = async (req, res) => {
     return res.status(400).json({ message: 'Message text or media attachment is required.' });
   }
 
+  if (messageType !== 'call' && String(senderId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot send messages on behalf of another user.' });
+  }
+
   try {
     const conversation = await ConversationModel.findById(conversationId);
     if (!conversation) {
       return res.status(404).json({ message: 'Conversation not found.' });
     }
 
-    const isMember = conversation.members.some(
+    const isSenderMember = conversation.members.some(
       (memberId) => String(memberId) === String(senderId)
     );
-    if (!isMember) {
+    const isRequesterMember = conversation.members.some(
+      (memberId) => String(memberId) === String(req.userId)
+    );
+    if (!isSenderMember || !isRequesterMember) {
       return res.status(403).json({ message: 'You are not a member of this conversation.' });
     }
 
@@ -141,12 +148,24 @@ export const createMessage = async (req, res) => {
 
 export const getMessages = async (req, res) => {
   try {
+    const conversation = await ConversationModel.findById(req.params.conversationId);
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation not found.' });
+    }
+
+    const isMember = conversation.members.some(
+      (memberId) => String(memberId) === String(req.userId)
+    );
+    if (!isMember) {
+      return res.status(403).json({ message: 'You are not a member of this conversation.' });
+    }
+
     const messages = await MessageModel.find({
       conversationId: req.params.conversationId,
     }).sort({ createdAt: 1 });
-    res.status(200).json(messages);
+    return res.status(200).json(messages);
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };
 
@@ -156,6 +175,10 @@ export const markMessagesAsRead = async (req, res) => {
 
   if (!userId) {
     return res.status(400).json({ message: 'userId is required.' });
+  }
+
+  if (String(userId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot mark messages read for another user.' });
   }
 
   try {
@@ -207,6 +230,10 @@ export const reactToMessage = async (req, res) => {
 
   if (!userId || !emoji) {
     return res.status(400).json({ message: 'userId and emoji are required.' });
+  }
+
+  if (String(userId) !== String(req.userId)) {
+    return res.status(403).json({ message: 'Cannot react to messages as another user.' });
   }
 
   try {
