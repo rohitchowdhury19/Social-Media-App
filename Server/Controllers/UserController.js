@@ -1,201 +1,218 @@
-import UserModel from "../Models/userModel.js";
+import UserModel from '../Models/userModel.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { createNotification } from "./NotificationController.js";
+import { createNotification } from './NotificationController.js';
+import { pickAllowedFields } from '../Middleware/validate.js';
 import {
-    CACHE_TTL,
-    cacheKeys,
-    delCache,
-    delCachePattern,
-    getCache,
-    getOrSetCache,
-    setCache,
-} from "../utils/cache.js";
+  CACHE_TTL,
+  cacheKeys,
+  delCache,
+  delCachePattern,
+  getCache,
+  getOrSetCache,
+  setCache,
+} from '../utils/cache.js';
 
+const ALLOWED_USER_UPDATE_FIELDS = [
+  'firstname',
+  'lastname',
+  'password',
+  'about',
+  'livesin',
+  'worksAt',
+  'country',
+  'relationship',
+  'profilePicture',
+  'coverPicture',
+];
+
+const stripPassword = (userDoc) => {
+  const { password, ...otherDetails } = userDoc._doc || userDoc;
+  return otherDetails;
+};
 
 // get All users
 export const getAllUsers = async (req, res) => {
+  try {
+    const users = await getOrSetCache(cacheKeys.allUsers(), CACHE_TTL.ALL_USERS, async () => {
+      const docs = await UserModel.find();
+      return docs.map(stripPassword);
+    });
 
-    try {
-        const users = await getOrSetCache(cacheKeys.allUsers(), CACHE_TTL.ALL_USERS, async () => {
-            const docs = await UserModel.find();
-            return docs.map((user) => {
-                const { password, ...otherDetails } = user._doc;
-                return otherDetails;
-            });
-        });
-
-        res.status(200).json(users);
-
-    } catch (error) {
-        res.status(500).json(error);
-    }
-}
-
-
+    res.status(200).json(users);
+  } catch (error) {
+    res.status(500).json(error);
+  }
+};
 
 // get a user
 export const getUser = async (req, res) => {
-    const id = req.params.id;
+  const id = req.params.id;
 
-    try {
-        const cachedUser = await getCache(cacheKeys.user(id));
-        if (cachedUser) {
-            return res.status(200).json(cachedUser);
-        }
-
-        const user = await UserModel.findById(id);
-
-        if (user) {
-            const { password, ...otherDetails } = user._doc;
-            await setCache(cacheKeys.user(id), otherDetails, CACHE_TTL.USER);
-            res.status(200).json(otherDetails);
-        } else {
-            res.status(404).json("Please, Try again it is invaild user!");
-        }
+  try {
+    const cachedUser = await getCache(cacheKeys.user(id));
+    if (cachedUser) {
+      return res.status(200).json(cachedUser);
     }
-    catch (error) {
-        res.status(500).json(error);
-    }
-}
 
+    const user = await UserModel.findById(id);
 
-//Update a user
-
-export const updateUser = async (req, res) => {
-    const id = req.params.id;
-
-    const { _id, password } = req.body;
-
-    if (id === _id) {
-
-        if (password) {
-            const salt = await bcrypt.genSalt(10);
-            let pass = password.toString();
-            req.body.password = await bcrypt.hash(pass, salt)
-        }
-
-        try {
-            const user = await UserModel.findByIdAndUpdate(id, req.body, { new: true });
-            await delCache(cacheKeys.user(id), cacheKeys.allUsers());
-
-            const token = jwt.sign(
-                { email: user.email, id: user._id },
-                process.env.JWT_KEY
-            );
-
-            res.status(200).json({ user, token })
-        } catch (error) {
-            res.status(500).json(error)
-        }
+    if (user) {
+      const safeUser = stripPassword(user);
+      await setCache(cacheKeys.user(id), safeUser, CACHE_TTL.USER);
+      res.status(200).json(safeUser);
     } else {
-        res.status(403).json("Access Denied! You can only update your own profile")
+      res.status(404).json({ message: 'User not found.' });
     }
-}
+  } catch (error) {
+    res.status(500).json(error);
+  }
+};
 
+// Update a user
+export const updateUser = async (req, res) => {
+  const id = req.params.id;
+  const authUserId = req.userId || req.body._id;
 
+  if (id !== authUserId) {
+    return res.status(403).json('Access Denied! You can only update your own profile');
+  }
+
+  const updates = pickAllowedFields(req.body, ALLOWED_USER_UPDATE_FIELDS);
+  if (updates.password === '') {
+    delete updates.password;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ message: 'No valid profile fields provided to update.' });
+  }
+
+  if (updates.password) {
+    const salt = await bcrypt.genSalt(10);
+    const pass = updates.password.toString();
+    updates.password = await bcrypt.hash(pass, salt);
+  }
+
+  try {
+    const user = await UserModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+
+    await delCache(cacheKeys.user(id), cacheKeys.allUsers());
+
+    const token = jwt.sign({ email: user.email, id: user._id }, process.env.JWT_KEY);
+
+    return res.status(200).json({ user: stripPassword(user), token });
+  } catch (error) {
+    return res.status(500).json(error);
+  }
+};
 
 // Delete a User
-
 export const deleteUser = async (req, res) => {
-    const id = req.params.id;
+  const id = req.params.id;
+  const authUserId = req.userId || req.body._id;
+  const { currentUserAdminStatus } = req.body || {};
 
-    const { _id, currentUserAdminStatus } = req.body;
+  if (authUserId !== id && !currentUserAdminStatus) {
+    return res.status(403).json('Access Denied! You can only delete your own profile');
+  }
 
-    if (_id === id || currentUserAdminStatus) {
-        try {
-            await UserModel.findByIdAndDelete(id);
-            await Promise.all([
-                delCache(cacheKeys.user(id), cacheKeys.allUsers()),
-                delCachePattern(cacheKeys.timelinePattern()),
-            ]);
-            res.status(200).json("User deleted successfully")
-        } catch (error) {
-            res.status(500).json(error)
-        }
-    } else {
-        res.status(403).json("Access Denied! You can only update your own profile")
+  try {
+    const deleted = await UserModel.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'User not found.' });
     }
-}
 
-
+    await Promise.all([
+      delCache(cacheKeys.user(id), cacheKeys.allUsers()),
+      delCachePattern(cacheKeys.timelinePattern()),
+    ]);
+    return res.status(200).json('User deleted successfully');
+  } catch (error) {
+    return res.status(500).json(error);
+  }
+};
 
 // Follow a User
-
 export const followUser = async (req, res) => {
-    const id = req.params.id;
+  const id = req.params.id;
+  const _id = req.userId || req.body._id;
 
-    const { _id } = req.body;
+  if (_id === id) {
+    return res.status(403).json('Action forbidden');
+  }
 
-    if (_id === id) {
-        res.status(403).json("Action forbidden")
-    } else {
-        try {
+  try {
+    const [targetUser, currentUser] = await Promise.all([
+      UserModel.findById(id),
+      UserModel.findById(_id),
+    ]);
 
-            const followUser = await UserModel.findById(id);
-            const followingUser = await UserModel.findById(_id);
-
-            if (!followUser.followers.includes(_id)) {
-                await followUser.updateOne({ $push: { followers: _id } })
-                await followingUser.updateOne({ $push: { following: id } })
-                await delCache(
-                    cacheKeys.user(id),
-                    cacheKeys.user(_id),
-                    cacheKeys.allUsers(),
-                    cacheKeys.timeline(_id)
-                );
-                await createNotification({
-                    recipientId: id,
-                    senderId: _id,
-                    type: 'follow',
-                    text: 'started following you'
-                });
-
-                res.status(200).json("User Followed!")
-            } else {
-                res.status(403).json("User is Already followed by you")
-            }
-
-        } catch (error) {
-            res.status(500).json(error)
-        }
+    if (!targetUser || !currentUser) {
+      return res.status(404).json({ message: 'User not found.' });
     }
-}
 
+    if (!targetUser.followers.includes(_id)) {
+      await targetUser.updateOne({ $push: { followers: _id } });
+      await currentUser.updateOne({ $push: { following: id } });
+      await delCache(
+        cacheKeys.user(id),
+        cacheKeys.user(_id),
+        cacheKeys.allUsers(),
+        cacheKeys.timeline(_id)
+      );
+      await createNotification({
+        recipientId: id,
+        senderId: _id,
+        type: 'follow',
+        text: 'started following you',
+      });
 
+      return res.status(200).json('User Followed!');
+    }
+
+    return res.status(403).json('User is Already followed by you');
+  } catch (error) {
+    return res.status(500).json(error);
+  }
+};
 
 // UnFollow a User
-
 export const UnFollowUser = async (req, res) => {
-    const id = req.params.id;
+  const id = req.params.id;
+  const _id = req.userId || req.body._id;
 
-    const { _id } = req.body;
+  if (_id === id) {
+    return res.status(403).json('Action forbidden');
+  }
 
-    if (_id === id) {
-        res.status(403).json("Action forbidden")
-    } else {
-        try {
+  try {
+    const [targetUser, currentUser] = await Promise.all([
+      UserModel.findById(id),
+      UserModel.findById(_id),
+    ]);
 
-            const followUser = await UserModel.findById(id);
-            const followingUser = await UserModel.findById(_id);
-
-            if (followUser.followers.includes(_id)) {
-                await followUser.updateOne({ $pull: { followers: _id } })
-                await followingUser.updateOne({ $pull: { following: id } })
-                await delCache(
-                    cacheKeys.user(id),
-                    cacheKeys.user(_id),
-                    cacheKeys.allUsers(),
-                    cacheKeys.timeline(_id)
-                );
-
-                res.status(200).json("User Unfollowed!")
-            } else {
-                res.status(403).json("User is not followed by you")
-            }
-
-        } catch (error) {
-            res.status(500).json(error)
-        }
+    if (!targetUser || !currentUser) {
+      return res.status(404).json({ message: 'User not found.' });
     }
-}
+
+    if (targetUser.followers.includes(_id)) {
+      await targetUser.updateOne({ $pull: { followers: _id } });
+      await currentUser.updateOne({ $pull: { following: id } });
+      await delCache(
+        cacheKeys.user(id),
+        cacheKeys.user(_id),
+        cacheKeys.allUsers(),
+        cacheKeys.timeline(_id)
+      );
+
+      return res.status(200).json('User Unfollowed!');
+    }
+
+    return res.status(403).json('User is not followed by you');
+  } catch (error) {
+    return res.status(500).json(error);
+  }
+};

@@ -9,7 +9,20 @@ export const createConversation = async (req, res) => {
     return res.status(400).json({ message: 'senderId and receiverId are required.' });
   }
 
+  if (String(senderId) === String(receiverId)) {
+    return res.status(400).json({ message: 'Cannot create a conversation with yourself.' });
+  }
+
   try {
+    const [senderExists, receiverExists] = await Promise.all([
+      UserModel.exists({ _id: senderId }),
+      UserModel.exists({ _id: receiverId }),
+    ]);
+
+    if (!senderExists || !receiverExists) {
+      return res.status(404).json({ message: 'One or both users were not found.' });
+    }
+
     let conversation = await ConversationModel.findOne({
       members: { $all: [senderId, receiverId] },
     });
@@ -24,9 +37,9 @@ export const createConversation = async (req, res) => {
       isRead: false,
     });
 
-    res.status(200).json(await populateConversation(conversation, senderId, unreadCount));
+    return res.status(200).json(await populateConversation(conversation, senderId, unreadCount));
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };
 

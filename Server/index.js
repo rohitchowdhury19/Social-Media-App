@@ -55,6 +55,30 @@ app.use('/notification', NotificationRoute);
 app.use('/conversation', ConversationRoute);
 app.use('/message', MessageRoute);
 
+// Central request/upload validation error handler
+app.use((err, req, res, next) => {
+  if (!err) return next();
+
+  if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+    return res.status(400).json({ message: 'Malformed JSON request body.' });
+  }
+
+  if (err.name === 'MulterError') {
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Uploaded file exceeds the maximum allowed size.'
+        : err.message || 'Invalid file upload.';
+    return res.status(400).json({ message });
+  }
+
+  if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+    return res.status(err.statusCode).json({ message: err.message });
+  }
+
+  logger.error('Unhandled request error', { error: err });
+  return res.status(500).json({ message: 'Internal server error.' });
+});
+
 const startServer = async () => {
   try {
     await mongoose.connect(process.env.MONGO_DB, {

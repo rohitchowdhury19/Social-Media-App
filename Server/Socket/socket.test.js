@@ -183,4 +183,27 @@ describe('Socket.IO Messenger & Call Signaling', () => {
       bob.disconnect();
     }
   });
+
+  it('safely ignores malformed or null signaling payloads without crashing', async () => {
+    const alice = await connectUser(port, 'user-alice');
+
+    try {
+      alice.emit('typing:start', null);
+      alice.emit('typing:stop', 'bad-payload');
+      alice.emit('call:initiate', null);
+      alice.emit('call:accept', { callId: '' });
+      alice.emit('call:reject');
+      alice.emit('call:cancel', 123);
+      alice.emit('call:end', undefined);
+      alice.emit('webrtc:offer', { callId: 'c1', offer: 'not-an-object' });
+      alice.emit('webrtc:answer', null);
+      alice.emit('webrtc:ice-candidate', []);
+      alice.emit('call:media-state', null);
+
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.equal(alice.connected, true);
+    } finally {
+      alice.disconnect();
+    }
+  });
 });

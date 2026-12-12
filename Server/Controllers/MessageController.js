@@ -69,6 +69,13 @@ export const createMessage = async (req, res) => {
       return res.status(404).json({ message: 'Conversation not found.' });
     }
 
+    const isMember = conversation.members.some(
+      (memberId) => String(memberId) === String(senderId)
+    );
+    if (!isMember) {
+      return res.status(403).json({ message: 'You are not a member of this conversation.' });
+    }
+
     const lastMessagePreview = buildLastMessagePreview({
       text: trimmedText,
       messageType,
@@ -152,6 +159,16 @@ export const markMessagesAsRead = async (req, res) => {
   }
 
   try {
+    const conversation = await ConversationModel.findById(conversationId);
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation not found.' });
+    }
+
+    const isMember = conversation.members.some((m) => String(m) === String(userId));
+    if (!isMember) {
+      return res.status(403).json({ message: 'You are not a member of this conversation.' });
+    }
+
     const updateResult = await MessageModel.updateMany(
       {
         conversationId,
@@ -171,19 +188,16 @@ export const markMessagesAsRead = async (req, res) => {
       { isRead: true }
     );
 
-    const conversation = await ConversationModel.findById(conversationId);
-    if (conversation) {
-      const peerId = conversation.members.find((m) => String(m) !== String(userId));
-      if (peerId && updateResult.modifiedCount > 0) {
-        emitToUser(peerId, 'messagesRead', { conversationId, readBy: userId });
-      }
+    const peerId = conversation.members.find((m) => String(m) !== String(userId));
+    if (peerId && updateResult.modifiedCount > 0) {
+      emitToUser(peerId, 'messagesRead', { conversationId, readBy: userId });
     }
 
     emitToUser(userId, 'notificationsRead', { conversationId });
 
-    res.status(200).json('Messages marked as read.');
+    return res.status(200).json('Messages marked as read.');
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };
 
@@ -199,6 +213,16 @@ export const reactToMessage = async (req, res) => {
     const message = await MessageModel.findById(messageId);
     if (!message) {
       return res.status(404).json({ message: 'Message not found.' });
+    }
+
+    const conversation = await ConversationModel.findById(message.conversationId);
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation not found.' });
+    }
+
+    const isMember = conversation.members.some((m) => String(m) === String(userId));
+    if (!isMember) {
+      return res.status(403).json({ message: 'You are not a member of this conversation.' });
     }
 
     const existingIndex = (message.reactions || []).findIndex(
@@ -217,15 +241,12 @@ export const reactToMessage = async (req, res) => {
 
     await message.save();
 
-    const conversation = await ConversationModel.findById(message.conversationId);
-    if (conversation) {
-      for (const memberId of conversation.members) {
-        emitToUser(memberId, 'messageReaction', message);
-      }
+    for (const memberId of conversation.members) {
+      emitToUser(memberId, 'messageReaction', message);
     }
 
-    res.status(200).json(message);
+    return res.status(200).json(message);
   } catch (error) {
-    res.status(500).json(error);
+    return res.status(500).json(error);
   }
 };

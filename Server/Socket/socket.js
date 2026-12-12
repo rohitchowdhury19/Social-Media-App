@@ -31,6 +31,15 @@ const socketCalls = new Map();
 
 const userRoom = (userId) => `user:${userId}`;
 
+const isPlainObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const asNonEmptyString = (value, maxLength = 200) => {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= maxLength ? trimmed : '';
+};
+
 const syncLocalPresenceToRedis = async (redis) => {
   if (!redis || onlineSockets.size === 0) return;
   try {
@@ -167,8 +176,11 @@ export const initSocket = async (server) => {
     logger.debug('Socket connected', { socketId: socket.id });
 
     socket.on('addUser', async (userId) => {
-      const normalizedUserId = userId ? String(userId) : '';
-      if (!normalizedUserId) return;
+      const normalizedUserId = asNonEmptyString(
+        typeof userId === 'string' ? userId : userId?.toString?.(),
+        128
+      );
+      if (!normalizedUserId || normalizedUserId === '[object Object]') return;
 
       const previousUserId = onlineSockets.get(socket.id);
       if (previousUserId && previousUserId !== normalizedUserId) {
@@ -197,20 +209,37 @@ export const initSocket = async (server) => {
     });
 
     // Typing indicators
-    socket.on('typing:start', ({ conversationId, senderId, receiverId }) => {
-      if (!conversationId || !senderId || !receiverId) return;
+    socket.on('typing:start', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const conversationId = asNonEmptyString(payload.conversationId, 128);
+      const senderId = asNonEmptyString(payload.senderId, 128);
+      const receiverId = asNonEmptyString(payload.receiverId, 128);
+      if (!conversationId || !senderId || !receiverId || senderId === receiverId) return;
       emitToUser(receiverId, 'typing:start', { conversationId, senderId });
     });
 
-    socket.on('typing:stop', ({ conversationId, senderId, receiverId }) => {
-      if (!conversationId || !senderId || !receiverId) return;
+    socket.on('typing:stop', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const conversationId = asNonEmptyString(payload.conversationId, 128);
+      const senderId = asNonEmptyString(payload.senderId, 128);
+      const receiverId = asNonEmptyString(payload.receiverId, 128);
+      if (!conversationId || !senderId || !receiverId || senderId === receiverId) return;
       emitToUser(receiverId, 'typing:stop', { conversationId, senderId });
     });
 
     // Audio & Video Call Signaling
-    socket.on('call:initiate', async ({ callId, targetUserId, caller, callType, conversationId }) => {
-      if (!callId || !targetUserId) return;
-      const targetId = String(targetUserId);
+    socket.on('call:initiate', async (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const targetId = asNonEmptyString(payload.targetUserId, 128);
+      if (!callId || !targetId) return;
+
+      const callerId = onlineSockets.get(socket.id);
+      if (callerId && callerId === targetId) return;
+
+      const callType = payload.callType === 'video' ? 'video' : 'audio';
+      const conversationId = asNonEmptyString(payload.conversationId, 128) || null;
+      const caller = isPlainObject(payload.caller) ? payload.caller : null;
 
       const online = await isUserOnline(targetId);
       if (!online) {
@@ -236,18 +265,26 @@ export const initSocket = async (server) => {
         caller,
         callerSocketId: socket.id,
         targetUserId: targetId,
-        callType: callType === 'video' ? 'video' : 'audio',
+        callType,
         conversationId,
       });
     });
 
-    socket.on('call:accept', ({ callId, callerSocketId, callerId, targetUserId, callType, callee }) => {
+    socket.on('call:accept', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const callerSocketId = asNonEmptyString(payload.callerSocketId, 128);
       if (!callId || !callerSocketId) return;
+
+      const callerId = asNonEmptyString(payload.callerId, 128);
+      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
+      const callType = payload.callType === 'video' ? 'video' : 'audio';
+      const callee = isPlainObject(payload.callee) ? payload.callee : null;
 
       socketCalls.set(socket.id, {
         callId,
         role: 'callee',
-        peerUserId: callerId ? String(callerId) : '',
+        peerUserId: callerId,
         peerSocketId: callerSocketId,
         callType,
       });
@@ -264,12 +301,18 @@ export const initSocket = async (server) => {
       });
 
       if (targetUserId) {
-        socket.to(userRoom(String(targetUserId))).emit('call:handled-elsewhere', { callId });
+        socket.to(userRoom(targetUserId)).emit('call:handled-elsewhere', { callId });
       }
     });
 
-    socket.on('call:reject', ({ callId, callerSocketId, targetUserId, reason }) => {
+    socket.on('call:reject', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const callerSocketId = asNonEmptyString(payload.callerSocketId, 128);
       if (!callId || !callerSocketId) return;
+
+      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
+      const reason = payload.reason === 'busy' ? 'busy' : 'declined';
 
       const callerEntry = socketCalls.get(callerSocketId);
       if (callerEntry && callerEntry.callId === callId) {
@@ -278,25 +321,36 @@ export const initSocket = async (server) => {
 
       io.to(callerSocketId).emit('call:rejected', {
         callId,
-        reason: reason || 'declined',
+        reason,
       });
 
       if (targetUserId && reason !== 'busy') {
-        socket.to(userRoom(String(targetUserId))).emit('call:handled-elsewhere', { callId });
+        socket.to(userRoom(targetUserId)).emit('call:handled-elsewhere', { callId });
       }
     });
 
-    socket.on('call:cancel', ({ callId, targetUserId, reason }) => {
+    socket.on('call:cancel', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
       if (!callId || !targetUserId) return;
+
+      const reason = asNonEmptyString(payload.reason, 40) || 'cancelled';
       socketCalls.delete(socket.id);
       emitToUser(targetUserId, 'call:cancelled', {
         callId,
-        reason: reason || 'cancelled',
+        reason,
       });
     });
 
-    socket.on('call:end', ({ callId, peerSocketId, peerUserId }) => {
+    socket.on('call:end', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
       if (!callId) return;
+
+      const peerSocketId = asNonEmptyString(payload.peerSocketId, 128);
+      const peerUserId = asNonEmptyString(payload.peerUserId, 128);
+
       socketCalls.delete(socket.id);
 
       if (peerSocketId) {
@@ -311,41 +365,59 @@ export const initSocket = async (server) => {
     });
 
     // WebRTC SDP & ICE Relay
-    socket.on('webrtc:offer', ({ callId, targetSocketId, targetUserId, offer }) => {
-      if (!callId || !offer) return;
-      const payload = { callId, senderSocketId: socket.id, offer };
+    socket.on('webrtc:offer', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      if (!callId || !isPlainObject(payload.offer)) return;
+
+      const targetSocketId = asNonEmptyString(payload.targetSocketId, 128);
+      const targetUserId = asNonEmptyString(payload.targetUserId, 128);
+      const relayPayload = { callId, senderSocketId: socket.id, offer: payload.offer };
+
       if (targetSocketId) {
-        io.to(targetSocketId).emit('webrtc:offer', payload);
+        io.to(targetSocketId).emit('webrtc:offer', relayPayload);
       } else if (targetUserId) {
-        emitToUser(targetUserId, 'webrtc:offer', payload);
+        emitToUser(targetUserId, 'webrtc:offer', relayPayload);
       }
     });
 
-    socket.on('webrtc:answer', ({ callId, targetSocketId, answer }) => {
-      if (!callId || !targetSocketId || !answer) return;
+    socket.on('webrtc:answer', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const targetSocketId = asNonEmptyString(payload.targetSocketId, 128);
+      if (!callId || !targetSocketId || !isPlainObject(payload.answer)) return;
+
       io.to(targetSocketId).emit('webrtc:answer', {
         callId,
         senderSocketId: socket.id,
-        answer,
+        answer: payload.answer,
       });
     });
 
-    socket.on('webrtc:ice-candidate', ({ callId, targetSocketId, candidate }) => {
-      if (!callId || !targetSocketId || !candidate) return;
+    socket.on('webrtc:ice-candidate', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const targetSocketId = asNonEmptyString(payload.targetSocketId, 128);
+      if (!callId || !targetSocketId || !isPlainObject(payload.candidate)) return;
+
       io.to(targetSocketId).emit('webrtc:ice-candidate', {
         callId,
         senderSocketId: socket.id,
-        candidate,
+        candidate: payload.candidate,
       });
     });
 
-    socket.on('call:media-state', ({ callId, targetSocketId, audioMuted, videoOff, screenSharing }) => {
+    socket.on('call:media-state', (payload) => {
+      if (!isPlainObject(payload)) return;
+      const callId = asNonEmptyString(payload.callId, 160);
+      const targetSocketId = asNonEmptyString(payload.targetSocketId, 128);
       if (!callId || !targetSocketId) return;
+
       io.to(targetSocketId).emit('call:media-state', {
         callId,
-        audioMuted: Boolean(audioMuted),
-        videoOff: Boolean(videoOff),
-        screenSharing: Boolean(screenSharing),
+        audioMuted: Boolean(payload.audioMuted),
+        videoOff: Boolean(payload.videoOff),
+        screenSharing: Boolean(payload.screenSharing),
       });
     });
 
