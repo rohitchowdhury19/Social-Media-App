@@ -4,6 +4,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import ChatBubbleRoundedIcon from '@mui/icons-material/ChatBubbleRounded';
+import CallRoundedIcon from '@mui/icons-material/CallRounded';
+import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
 import PersonAddRoundedIcon from '@mui/icons-material/PersonAddRounded';
 import HowToRegRoundedIcon from '@mui/icons-material/HowToRegRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
@@ -17,6 +19,8 @@ import ShareModal from '../../Components/ShareModal/ShareModal';
 import { getAllUser, getUser } from '../../api/UserRequest';
 import { followUser, unFollowUser } from '../../actions/UserAction';
 import { logOut } from '../../actions/AuthAction';
+import { useMessenger } from '../../context/MessengerContext';
+import { useCall } from '../../context/CallContext';
 import { getAvatarUrl, getCoverUrl, getMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
 import { buttonClass, cardClass, secondaryButtonClass } from '../../utils/styles';
@@ -28,6 +32,8 @@ const Profile = () => {
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { openFloatingChat } = useMessenger() || {};
+  const { startCall } = useCall() || {};
 
   const { user } = useSelector((state) => state.authReducer.authData);
   const posts = useSelector((state) => state.postReducer.posts);
@@ -205,13 +211,37 @@ const Profile = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        navigate('/chat', { state: { openUserId: profileUserId } })
-                      }
+                      onClick={() => {
+                        if (openFloatingChat) {
+                          openFloatingChat(profileUser);
+                        } else {
+                          navigate('/chat', { state: { openUserId: profileUserId } });
+                        }
+                      }}
                       className={cn(secondaryButtonClass, 'px-4 py-2 text-sm')}
                     >
                       <ChatBubbleRoundedIcon className="!text-[17px]" />
                       Message
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startCall?.(profileUser, 'audio')}
+                      className={cn(secondaryButtonClass, 'px-3.5 py-2 text-sm text-fbBlue')}
+                      title="Audio call"
+                      aria-label="Audio call"
+                    >
+                      <CallRoundedIcon className="!text-[18px]" />
+                      <span className="hidden sm:inline">Call</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startCall?.(profileUser, 'video')}
+                      className={cn(secondaryButtonClass, 'px-3.5 py-2 text-sm text-fbBlue')}
+                      title="Video call"
+                      aria-label="Video call"
+                    >
+                      <VideocamRoundedIcon className="!text-[20px]" />
+                      <span className="hidden sm:inline">Video</span>
                     </button>
                   </>
                 )}

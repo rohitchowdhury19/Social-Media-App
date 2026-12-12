@@ -1,41 +1,89 @@
-import ConversationModel from "../Models/conversationModel.js";
-import UserModel from "../Models/userModel.js";
+import ConversationModel from '../Models/conversationModel.js';
+import MessageModel from '../Models/messageModel.js';
+import UserModel from '../Models/userModel.js';
 
 export const createConversation = async (req, res) => {
-    const { senderId, receiverId } = req.body;
+  const { senderId, receiverId } = req.body;
 
-    try {
-        let conversation = await ConversationModel.findOne({ members: { $all: [senderId, receiverId] } });
+  if (!senderId || !receiverId) {
+    return res.status(400).json({ message: 'senderId and receiverId are required.' });
+  }
 
-        if (!conversation) {
-            conversation = await ConversationModel.create({ members: [senderId, receiverId] });
-        }
+  try {
+    let conversation = await ConversationModel.findOne({
+      members: { $all: [senderId, receiverId] },
+    });
 
-        res.status(200).json(await populateConversation(conversation, senderId));
-    } catch (error) {
-        res.status(500).json(error);
+    if (!conversation) {
+      conversation = await ConversationModel.create({ members: [senderId, receiverId] });
     }
+
+    const unreadCount = await MessageModel.countDocuments({
+      conversationId: conversation._id.toString(),
+      senderId: { $ne: senderId },
+      isRead: false,
+    });
+
+    res.status(200).json(await populateConversation(conversation, senderId, unreadCount));
+  } catch (error) {
+    res.status(500).json(error);
+  }
 };
 
 export const getUserConversations = async (req, res) => {
-    try {
-        const conversations = await ConversationModel.find({ members: { $in: [req.params.userId] } }).sort({ updatedAt: -1 });
-        const populatedConversations = await Promise.all(
-            conversations.map((conversation) => populateConversation(conversation, req.params.userId))
-        );
+  try {
+    const userId = req.params.userId;
+    const conversations = await ConversationModel.find({
+      members: { $in: [userId] },
+    }).sort({ updatedAt: -1 });
 
-        res.status(200).json(populatedConversations);
-    } catch (error) {
-        res.status(500).json(error);
-    }
+    const conversationIds = conversations.map((c) => c._id.toString());
+    const unreadAggregation =
+      conversationIds.length > 0
+        ? await MessageModel.aggregate([
+            {
+              $match: {
+                conversationId: { $in: conversationIds },
+                senderId: { $ne: userId },
+                isRead: false,
+              },
+            },
+            {
+              $group: {
+                _id: '$conversationId',
+                count: { $sum: 1 },
+              },
+            },
+          ])
+        : [];
+
+    const unreadMap = new Map(unreadAggregation.map((item) => [item._id, item.count]));
+
+    const populatedConversations = await Promise.all(
+      conversations.map((conversation) =>
+        populateConversation(
+          conversation,
+          userId,
+          unreadMap.get(conversation._id.toString()) || 0
+        )
+      )
+    );
+
+    res.status(200).json(populatedConversations);
+  } catch (error) {
+    res.status(500).json(error);
+  }
 };
 
-const populateConversation = async (conversation, currentUserId) => {
-    const otherUserId = conversation.members.find((memberId) => memberId !== currentUserId);
-    const user = await UserModel.findById(otherUserId).select('firstname lastname profilePicture');
+const populateConversation = async (conversation, currentUserId, unreadCount = 0) => {
+  const otherUserId = conversation.members.find((memberId) => memberId !== currentUserId);
+  const user = await UserModel.findById(otherUserId).select(
+    'firstname lastname profilePicture worksAt livesin'
+  );
 
-    return {
-        ...conversation.toObject(),
-        user
-    };
+  return {
+    ...conversation.toObject(),
+    user,
+    unreadCount,
+  };
 };

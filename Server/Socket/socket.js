@@ -26,6 +26,9 @@ let unsubscribeRedisReady = null;
 // Tracks local socket.id -> userId for fast disconnect cleanup and fallback mode
 const onlineSockets = new Map();
 
+// Tracks local socket.id -> active/pending call session for disconnect cleanup
+const socketCalls = new Map();
+
 const userRoom = (userId) => `user:${userId}`;
 
 const syncLocalPresenceToRedis = async (redis) => {
@@ -122,6 +125,16 @@ const getOnlineUserIds = async () => {
   }
 };
 
+const isUserOnline = async (userId) => {
+  const target = userId ? String(userId) : '';
+  if (!target) return false;
+  for (const uid of onlineSockets.values()) {
+    if (uid === target) return true;
+  }
+  const onlineUsers = await getOnlineUserIds();
+  return onlineUsers.includes(target);
+};
+
 export const initSocket = async (server) => {
   const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/+$/, '');
   const allowedOrigins = Array.from(
@@ -183,7 +196,180 @@ export const initSocket = async (server) => {
       io.emit('getUsers', onlineUsers);
     });
 
+    // Typing indicators
+    socket.on('typing:start', ({ conversationId, senderId, receiverId }) => {
+      if (!conversationId || !senderId || !receiverId) return;
+      emitToUser(receiverId, 'typing:start', { conversationId, senderId });
+    });
+
+    socket.on('typing:stop', ({ conversationId, senderId, receiverId }) => {
+      if (!conversationId || !senderId || !receiverId) return;
+      emitToUser(receiverId, 'typing:stop', { conversationId, senderId });
+    });
+
+    // Audio & Video Call Signaling
+    socket.on('call:initiate', async ({ callId, targetUserId, caller, callType, conversationId }) => {
+      if (!callId || !targetUserId) return;
+      const targetId = String(targetUserId);
+
+      const online = await isUserOnline(targetId);
+      if (!online) {
+        socket.emit('call:unavailable', {
+          callId,
+          targetUserId: targetId,
+          reason: 'offline',
+        });
+        return;
+      }
+
+      socketCalls.set(socket.id, {
+        callId,
+        role: 'caller',
+        peerUserId: targetId,
+        peerSocketId: null,
+        conversationId,
+        callType,
+      });
+
+      emitToUser(targetId, 'call:incoming', {
+        callId,
+        caller,
+        callerSocketId: socket.id,
+        targetUserId: targetId,
+        callType: callType === 'video' ? 'video' : 'audio',
+        conversationId,
+      });
+    });
+
+    socket.on('call:accept', ({ callId, callerSocketId, callerId, targetUserId, callType, callee }) => {
+      if (!callId || !callerSocketId) return;
+
+      socketCalls.set(socket.id, {
+        callId,
+        role: 'callee',
+        peerUserId: callerId ? String(callerId) : '',
+        peerSocketId: callerSocketId,
+        callType,
+      });
+
+      const callerEntry = socketCalls.get(callerSocketId);
+      if (callerEntry && callerEntry.callId === callId) {
+        callerEntry.peerSocketId = socket.id;
+      }
+
+      io.to(callerSocketId).emit('call:accepted', {
+        callId,
+        calleeSocketId: socket.id,
+        callee,
+      });
+
+      if (targetUserId) {
+        socket.to(userRoom(String(targetUserId))).emit('call:handled-elsewhere', { callId });
+      }
+    });
+
+    socket.on('call:reject', ({ callId, callerSocketId, targetUserId, reason }) => {
+      if (!callId || !callerSocketId) return;
+
+      const callerEntry = socketCalls.get(callerSocketId);
+      if (callerEntry && callerEntry.callId === callId) {
+        socketCalls.delete(callerSocketId);
+      }
+
+      io.to(callerSocketId).emit('call:rejected', {
+        callId,
+        reason: reason || 'declined',
+      });
+
+      if (targetUserId && reason !== 'busy') {
+        socket.to(userRoom(String(targetUserId))).emit('call:handled-elsewhere', { callId });
+      }
+    });
+
+    socket.on('call:cancel', ({ callId, targetUserId, reason }) => {
+      if (!callId || !targetUserId) return;
+      socketCalls.delete(socket.id);
+      emitToUser(targetUserId, 'call:cancelled', {
+        callId,
+        reason: reason || 'cancelled',
+      });
+    });
+
+    socket.on('call:end', ({ callId, peerSocketId, peerUserId }) => {
+      if (!callId) return;
+      socketCalls.delete(socket.id);
+
+      if (peerSocketId) {
+        const peerEntry = socketCalls.get(peerSocketId);
+        if (peerEntry && peerEntry.callId === callId) {
+          socketCalls.delete(peerSocketId);
+        }
+        io.to(peerSocketId).emit('call:ended', { callId, reason: 'ended' });
+      } else if (peerUserId) {
+        emitToUser(peerUserId, 'call:ended', { callId, reason: 'ended' });
+      }
+    });
+
+    // WebRTC SDP & ICE Relay
+    socket.on('webrtc:offer', ({ callId, targetSocketId, targetUserId, offer }) => {
+      if (!callId || !offer) return;
+      const payload = { callId, senderSocketId: socket.id, offer };
+      if (targetSocketId) {
+        io.to(targetSocketId).emit('webrtc:offer', payload);
+      } else if (targetUserId) {
+        emitToUser(targetUserId, 'webrtc:offer', payload);
+      }
+    });
+
+    socket.on('webrtc:answer', ({ callId, targetSocketId, answer }) => {
+      if (!callId || !targetSocketId || !answer) return;
+      io.to(targetSocketId).emit('webrtc:answer', {
+        callId,
+        senderSocketId: socket.id,
+        answer,
+      });
+    });
+
+    socket.on('webrtc:ice-candidate', ({ callId, targetSocketId, candidate }) => {
+      if (!callId || !targetSocketId || !candidate) return;
+      io.to(targetSocketId).emit('webrtc:ice-candidate', {
+        callId,
+        senderSocketId: socket.id,
+        candidate,
+      });
+    });
+
+    socket.on('call:media-state', ({ callId, targetSocketId, audioMuted, videoOff, screenSharing }) => {
+      if (!callId || !targetSocketId) return;
+      io.to(targetSocketId).emit('call:media-state', {
+        callId,
+        audioMuted: Boolean(audioMuted),
+        videoOff: Boolean(videoOff),
+        screenSharing: Boolean(screenSharing),
+      });
+    });
+
     socket.on('disconnect', async () => {
+      const activeCall = socketCalls.get(socket.id);
+      if (activeCall) {
+        socketCalls.delete(socket.id);
+        if (activeCall.peerSocketId) {
+          const peerEntry = socketCalls.get(activeCall.peerSocketId);
+          if (peerEntry && peerEntry.callId === activeCall.callId) {
+            socketCalls.delete(activeCall.peerSocketId);
+          }
+          io.to(activeCall.peerSocketId).emit('call:ended', {
+            callId: activeCall.callId,
+            reason: 'disconnect',
+          });
+        } else if (activeCall.role === 'caller' && activeCall.peerUserId) {
+          emitToUser(activeCall.peerUserId, 'call:cancelled', {
+            callId: activeCall.callId,
+            reason: 'disconnect',
+          });
+        }
+      }
+
       const disconnectedUserId = onlineSockets.get(socket.id);
       onlineSockets.delete(socket.id);
 
@@ -240,6 +426,7 @@ export const closeSocket = async () => {
   }
 
   onlineSockets.clear();
+  socketCalls.clear();
   adapterAttached = false;
 
   if (io) {

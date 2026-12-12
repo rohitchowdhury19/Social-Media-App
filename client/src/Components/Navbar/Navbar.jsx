@@ -22,19 +22,22 @@ import {
 } from '../../api/NotificationRequest';
 import { logOut } from '../../actions/AuthAction';
 import { useSocket } from '../../context/SocketContext';
+import { useMessenger } from '../../context/MessengerContext';
+import MessengerPopover from '../Messenger/MessengerPopover';
 import ShareModal from '../ShareModal/ShareModal';
 import FunstagramLogo from '../../Img/logo.png';
 import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('navbar');
 import { getAvatarUrl } from '../../utils/mediaUrl';
 import { formatRelativeTime } from '../../utils/formatTime';
 import { cn } from '../../utils/clsx';
 import { iconCircleClass } from '../../utils/styles';
 
+const logger = createLogger('navbar');
+
 const Navbar = () => {
   const { user } = useSelector((state) => state.authReducer.authData);
   const { socket } = useSocket() || {};
+  const { totalUnreadCount = 0 } = useMessenger() || {};
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -43,11 +46,13 @@ const Navbar = () => {
   const [users, setUsers] = useState([]);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [showMessengerMenu, setShowMessengerMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [shareModalOpened, setShareModalOpened] = useState(false);
 
   const searchRef = useRef(null);
+  const messengerRef = useRef(null);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -77,14 +82,32 @@ const Navbar = () => {
       setNotifications((prev) => [notification, ...prev]);
     };
 
+    const handleNotificationsRead = ({ conversationId }) => {
+      if (!conversationId) return;
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.conversationId === conversationId && (n.type === 'message' || n.type === 'call')
+            ? { ...n, isRead: true }
+            : n
+        )
+      );
+    };
+
     socket.on('newNotification', handleNotification);
-    return () => socket.off('newNotification', handleNotification);
+    socket.on('notificationsRead', handleNotificationsRead);
+    return () => {
+      socket.off('newNotification', handleNotification);
+      socket.off('notificationsRead', handleNotificationsRead);
+    };
   }, [socket]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (searchRef.current && !searchRef.current.contains(event.target)) {
         setShowSearchResults(false);
+      }
+      if (messengerRef.current && !messengerRef.current.contains(event.target)) {
+        setShowMessengerMenu(false);
       }
       if (notifRef.current && !notifRef.current.contains(event.target)) {
         setShowNotifMenu(false);
@@ -100,11 +123,6 @@ const Navbar = () => {
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
-    [notifications]
-  );
-
-  const messageCount = useMemo(
-    () => notifications.filter((n) => !n.isRead && n.type === 'message').length,
     [notifications]
   );
 
@@ -146,8 +164,10 @@ const Navbar = () => {
       }
     }
     setShowNotifMenu(false);
-    if (notif.type === 'message') {
-      navigate('/chat');
+    if (notif.type === 'message' || notif.type === 'call') {
+      navigate('/chat', {
+        state: notif.sender?._id ? { openUserId: notif.sender._id } : undefined,
+      });
     } else if (notif.sender?._id) {
       navigate(`/profile/${notif.sender._id}`);
     } else {
@@ -184,7 +204,7 @@ const Navbar = () => {
       active: location.pathname === '/chat',
       ActiveIcon: ChatBubbleRoundedIcon,
       IdleIcon: ChatBubbleOutlineRoundedIcon,
-      badge: messageCount,
+      badge: totalUnreadCount,
     },
     {
       key: 'notifications',
@@ -302,7 +322,7 @@ const Navbar = () => {
             })}
           </nav>
 
-          {/* Right: Create, Messenger, Notifications Dropdown, Account Menu */}
+          {/* Right: Create, Messenger Popover, Notifications Popover, Account Menu */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -314,20 +334,43 @@ const Navbar = () => {
               <AddRoundedIcon className="!text-[22px]" />
             </button>
 
-            <Link
-              to="/chat"
-              className={cn(
-                iconCircleClass,
-                location.pathname === '/chat' && 'bg-fbBlueLight text-fbBlue'
+            {/* Messenger Dropdown Popover */}
+            <div ref={messengerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMessengerMenu((prev) => !prev);
+                  setShowNotifMenu(false);
+                  setShowProfileMenu(false);
+                }}
+                className={cn(
+                  iconCircleClass,
+                  (showMessengerMenu || location.pathname === '/chat') &&
+                    'bg-fbBlueLight text-fbBlue'
+                )}
+                title="Messenger"
+                aria-label="Messenger"
+              >
+                <ChatBubbleRoundedIcon className="!text-[20px]" />
+                {totalUnreadCount > 0 && (
+                  <span className={badgeClass}>
+                    {totalUnreadCount > 9 ? '9+' : totalUnreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showMessengerMenu && (
+                <MessengerPopover
+                  onClose={() => setShowMessengerMenu(false)}
+                  onSelectOnChatPage={(target) => {
+                    const targetId = target?.user?._id || target?._id;
+                    if (targetId) {
+                      navigate('/chat', { state: { openUserId: targetId } });
+                    }
+                  }}
+                />
               )}
-              title="Messenger"
-              aria-label="Messenger"
-            >
-              <ChatBubbleRoundedIcon className="!text-[20px]" />
-              {messageCount > 0 && (
-                <span className={badgeClass}>{messageCount > 9 ? '9+' : messageCount}</span>
-              )}
-            </Link>
+            </div>
 
             {/* Notifications Popover */}
             <div ref={notifRef} className="relative">
@@ -335,6 +378,7 @@ const Navbar = () => {
                 type="button"
                 onClick={() => {
                   setShowNotifMenu((prev) => !prev);
+                  setShowMessengerMenu(false);
                   setShowProfileMenu(false);
                 }}
                 className={cn(
@@ -429,6 +473,7 @@ const Navbar = () => {
                 type="button"
                 onClick={() => {
                   setShowProfileMenu((prev) => !prev);
+                  setShowMessengerMenu(false);
                   setShowNotifMenu(false);
                 }}
                 className="relative flex items-center justify-center rounded-full focus:outline-none group"

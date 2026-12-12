@@ -1,42 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useSelector } from 'react-redux';
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
+import CallRoundedIcon from '@mui/icons-material/CallRounded';
+import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
 import FollowersCard from '../FollowersCard/FollowersCard';
 import ShareModal from '../ShareModal/ShareModal';
-import { getAllUser } from '../../api/UserRequest';
 import { useSocket } from '../../context/SocketContext';
+import { useMessenger } from '../../context/MessengerContext';
+import { useCall } from '../../context/CallContext';
 import { getAvatarUrl } from '../../utils/mediaUrl';
 import { cn } from '../../utils/clsx';
-import { buttonClass, cardClass } from '../../utils/styles';
-import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('right-side');
+import { cardClass } from '../../utils/styles';
 
 const RightSide = () => {
   const [modalOpened, setModalOpened] = useState(false);
-  const [contacts, setContacts] = useState([]);
-  const { user } = useSelector((state) => state.authReducer.authData);
   const { onlineUsers } = useSocket() || {};
-
-  useEffect(() => {
-    const fetchContacts = async () => {
-      try {
-        const { data } = await getAllUser();
-        setContacts((data || []).filter((person) => person._id !== user._id));
-      } catch (err) {
-        logger.error('Failed to load contacts', err);
-      }
-    };
-    fetchContacts();
-  }, [user._id]);
+  const { allUsers: contacts = [], openFloatingChat } = useMessenger() || {};
+  const { startCall } = useCall() || {};
 
   return (
     <div className="flex flex-col gap-4">
       <FollowersCard />
 
-      {/* Facebook-style Contacts Rail */}
+      {/* Facebook-style Contacts Rail with instant Messenger Chat & Calls */}
       <div className={cn(cardClass, 'p-4 flex flex-col gap-3')}>
         <div className="flex items-center justify-between">
           <h3 className="text-[15px] font-bold text-fbMuted">Contacts</h3>
@@ -56,11 +42,10 @@ const RightSide = () => {
             {contacts.slice(0, 8).map((person) => {
               const isOnline = onlineUsers?.includes(person._id);
               return (
-                <Link
+                <div
                   key={person._id}
-                  to="/chat"
-                  state={{ openUserId: person._id }}
-                  className="flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-fbInput transition"
+                  onClick={() => openFloatingChat?.(person)}
+                  className="group flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-fbInput transition cursor-pointer"
                 >
                   <div className="relative shrink-0">
                     <img
@@ -80,12 +65,36 @@ const RightSide = () => {
                       {person.firstname} {person.lastname}
                     </span>
                   </div>
-                </Link>
+
+                  <div
+                    className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => startCall?.(person, 'audio')}
+                      className="w-7 h-7 rounded-full hover:bg-white text-fbBlue flex items-center justify-center transition cursor-pointer"
+                      title={`Call ${person.firstname}`}
+                      aria-label={`Audio call ${person.firstname}`}
+                    >
+                      <CallRoundedIcon className="!text-[16px]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startCall?.(person, 'video')}
+                      className="w-7 h-7 rounded-full hover:bg-white text-fbBlue flex items-center justify-center transition cursor-pointer"
+                      title={`Video call ${person.firstname}`}
+                      aria-label={`Video call ${person.firstname}`}
+                    >
+                      <VideocamRoundedIcon className="!text-[17px]" />
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>
         )}
-      </div>       
+      </div>
       <ShareModal modalOpened={modalOpened} setModalOpened={setModalOpened} />
     </div>
   );

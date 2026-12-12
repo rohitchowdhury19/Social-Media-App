@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import ThumbUpRoundedIcon from '@mui/icons-material/ThumbUpRounded';
 import PersonAddRoundedIcon from '@mui/icons-material/PersonAddRounded';
 import ChatBubbleRoundedIcon from '@mui/icons-material/ChatBubbleRounded';
+import CallRoundedIcon from '@mui/icons-material/CallRounded';
 import NotificationsNoneRoundedIcon from '@mui/icons-material/NotificationsNoneRounded';
 import DoneAllRoundedIcon from '@mui/icons-material/DoneAllRounded';
 import {
@@ -48,8 +49,23 @@ const Notifications = () => {
       setNotifications((prev) => [notification, ...prev]);
     };
 
+    const handleNotificationsRead = ({ conversationId }) => {
+      if (!conversationId) return;
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.conversationId === conversationId && (n.type === 'message' || n.type === 'call')
+            ? { ...n, isRead: true }
+            : n
+        )
+      );
+    };
+
     socket.on('newNotification', handleNotification);
-    return () => socket.off('newNotification', handleNotification);
+    socket.on('notificationsRead', handleNotificationsRead);
+    return () => {
+      socket.off('newNotification', handleNotification);
+      socket.off('notificationsRead', handleNotificationsRead);
+    };
   }, [socket]);
 
   const unreadCount = useMemo(
@@ -87,8 +103,12 @@ const Notifications = () => {
       }
     }
 
-    if (notification.type === 'message') {
-      navigate('/chat');
+    if (notification.type === 'message' || notification.type === 'call') {
+      navigate('/chat', {
+        state: notification.sender?._id
+          ? { openUserId: notification.sender._id }
+          : undefined,
+      });
     } else if (notification.sender?._id) {
       navigate(`/profile/${notification.sender._id}`);
     }
@@ -106,6 +126,13 @@ const Notifications = () => {
       return (
         <span className="w-6 h-6 rounded-full bg-fbGreen text-white flex items-center justify-center border-2 border-white shadow-sm">
           <PersonAddRoundedIcon className="!text-[12px]" />
+        </span>
+      );
+    }
+    if (type === 'call') {
+      return (
+        <span className="w-6 h-6 rounded-full bg-[#E41E3F] text-white flex items-center justify-center border-2 border-white shadow-sm">
+          <CallRoundedIcon className="!text-[12px]" />
         </span>
       );
     }
